@@ -1,0 +1,282 @@
+// Tries the views without the game: a car on an empty plane, the game's camera 5 m behind it, and a player with a mouse.
+
+#include "Settings.hpp"
+#include "Views.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <random>
+
+using namespace camera;
+
+namespace {
+
+int g_failed = 0;
+
+void check(bool good, const char* what)
+{
+    std::printf("%s  %s\n", good ? "ok    " : "WRONG ", what);
+    if (!good)
+        ++g_failed;
+}
+
+bool near(float a, float b, float slack = 1e-3f) { return std::abs(a - b) <= slack; }
+bool near(const Vec3& a, const Vec3& b, float slack = 1e-3f) { return length(a - b) <= slack; }
+float apart(const Axes& a, const Axes& b) { return length(a.right - b.right) + length(a.up - b.up) + length(a.forward - b.forward); }
+
+/// A car that drives somewhere in the world, turned any way, with the game's camera behind it.
+Moment momentOf(const Axes& axes = {}, const Vec3& place = {120, 8, -40})
+{
+    Moment now;
+    now.seconds = 1.0f / 60;
+    now.playerDrives = true;
+    now.car.number = 7;
+    now.car.position = place;
+    now.car.axes = axes;
+    now.car.speed = 30;
+    now.car.eyes = Vec3{-0.36f, 0.8f, -0.1f};
+    now.behind.position = place + axes.toWorld({0, 1.9f, -5});
+    now.behind.axes = axes.axesToWorld(looking(0, -6 * kRadians));
+    now.behind.fieldOfView = 65 * kRadians;
+    now.shown = now.behind;
+    return now;
+}
+
+Result after(Views& views, const Moment& now, float seconds)
+{
+    Result result;
+    for (float at = 0; at < seconds; at += now.seconds)
+        result = views.update(now);
+    return result;
+}
+
+float freeAlways(const Vec3&, const Vec3&) { return 1; }
+
+void turns()
+{
+    std::mt19937 numbers(1);
+    std::uniform_real_distribution<float> any(-1, 1);
+    float worst = 0, worstTurn = 0;
+    for (int i = 0; i < 2000; ++i) {
+        Quaternion q{any(numbers), any(numbers), any(numbers), any(numbers)};
+        const float size = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        if (size < 0.1f)
+            continue;
+        q = {q.x / size, q.y / size, q.z / size, q.w / size};
+        const Axes axes = axesOf(q);
+        worst = std::max(worst, apart(axes, axesOf(quaternionOf(axes))));
+        worstTurn = std::max(worstTurn, length(cross(axes.forward, axes.right) - axes.up));
+    }
+    check(worst < 1e-3f, "every way to stand survives being written down the game's way");
+    check(worstTurn < 1e-3f, "right, up and forward stay at right angles, and on their sides");
+    check(near(looking(90 * kRadians, 0).forward, {1, 0, 0}), "looking right looks to the right");
+    check(near(looking(0, 90 * kRadians).forward, {0, 1, 0}), "looking up looks up");
+    check(near(turnedAround({0, 0, 1}, kUp, 90 * kRadians), {1, 0, 0}), "turning around the upright axis goes to the right");
+}
+
+void order()
+{
+    Settings settings;
+    settings.remember = false;
+    Views views(settings, freeAlways);
+    check(views.view() == View::Normal, "it begins with the game's own camera");
+    View seen[6];
+    for (View& view : seen) {
+        views.next();
+        view = views.view();
+    }
+    check(seen[0] == View::Interior && seen[1] == View::Far && seen[2] == View::Normal && seen[3] == View::Close && seen[4] == View::Interior,
+          "the key shows interior, far, normal, close, and interior again");
+    views.show(View::Normal);
+    views.startOver();
+    views.next();
+    check(views.view() == View::Interior, "in a new race, the first press shows the first view");
+}
+
+void normal()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    const Moment now = momentOf(looking(0.7f, 0.1f));
+    const Result still = after(views, now, 1);
+    check(!still.changed && near(still.pose.position, now.shown.position), "without the mouse, the game's own picture stays untouched");
+
+    views.look(900, 0); // 90 degrees to the right
+    const Result right = after(views, now, 0.5f);
+    const Vec3 flat = normalized({now.shown.axes.forward.x, 0, now.shown.axes.forward.z}, {});
+    check(right.changed && near(dot(right.pose.axes.forward, flat), 0, 0.02f), "the mouse to the right turns the view by a quarter");
+    check(dot(right.pose.axes.forward, cross(kUp, flat)) > 0.9f, "... to the right");
+    const Vec3 middle = now.car.position + kUp;
+    check(near(length(right.pose.position - middle), length(now.shown.position - middle), 0.01f), "the camera keeps its distance on the way around");
+    const Vec3 toCar = normalized(middle - right.pose.position, {}), before = normalized(middle - now.shown.position, {});
+    check(near(dot(toCar, right.pose.axes.forward), dot(before, now.shown.axes.forward), 0.01f), "the car stays where it was in the picture");
+
+    const Result back = after(views, now, 5);
+    check(near(back.pose.position, now.shown.position, 0.02f), "some seconds later the view is back behind the car");
+}
+
+void standing()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    Moment now = momentOf();
+    now.car.speed = 0;
+    views.look(900, 0);
+    const Result result = after(views, now, 6);
+    check(result.pose.axes.forward.x > 0.9f, "in a standing car the view stays where the player has turned it");
+}
+
+void limits()
+{
+    Settings settings;
+    settings.mouse.returnAfter = 0;
+    Views views(settings, freeAlways);
+    const Moment now = momentOf();
+    views.look(0, -5000); // far down: the camera goes up
+    check(after(views, now, 1).pose.position.y - now.car.position.y < 6.5f, "the camera doesn't go over the car's head");
+    check(after(views, now, 1).pose.axes.up.y > 0, "... and the picture isn't upside down");
+    views.look(0, 9000); // far up: the camera goes down
+    check(after(views, now, 1).pose.position.y - now.car.position.y > 0.5f, "the camera doesn't go into the ground");
+}
+
+void farAndClose()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    const Moment now = momentOf(looking(-2.1f, 0));
+    const Vec3 middle = now.car.position + kUp;
+    const float usual = length(now.behind.position - middle);
+    views.show(View::Far);
+    const float distance = length(after(views, now, 1).pose.position - middle);
+    check(distance > 1.5f * usual && distance < 1.8f * usual, "far is about 1.6 times as far away");
+    views.show(View::Close);
+    const float closer = length(after(views, now, 1).pose.position - middle);
+    check(closer > 0.5f * usual && closer < 0.7f * usual, "close is about 0.6 times as far away");
+
+    views.show(View::Far);
+    Vec3 last = after(views, now, 1.0f / 60).pose.position;
+    float jump = 0;
+    for (int i = 0; i < 60; ++i) {
+        const Vec3 place = views.update(now).pose.position;
+        jump = std::max(jump, length(place - last));
+        last = place;
+    }
+    check(jump < 0.6f, "from close to far the camera glides");
+
+    const float before = views.settings().far_.distance;
+    views.move(0, 200, 5);
+    check(views.settings().far_.distance < before && views.settings().far_.height > 0.15f, "holding the key, the mouse brings the camera closer and the wheel lifts it");
+    views.moveBack();
+    check(near(views.settings().far_.distance, before), "the right button undoes that");
+}
+
+void walls()
+{
+    Settings settings;
+    float open = 1;
+    Views views(settings, [&open](const Vec3&, const Vec3&) { return open; });
+    const Moment now = momentOf();
+    const Vec3 middle = now.car.position + kUp;
+    views.show(View::Far);
+    const float usual = length(after(views, now, 1).pose.position - middle);
+    open = 0.5f;
+    check(near(length(views.update(now).pose.position - middle), usual / 2, 0.01f), "a wall brings the camera in at once");
+    open = 1;
+    check(length(views.update(now).pose.position - middle) < usual * 0.6f, "behind the wall it goes back out slowly");
+    check(near(length(after(views, now, 1).pose.position - middle), usual, 0.01f), "... and all the way");
+}
+
+void interior()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    const Moment now = momentOf(looking(1.2f, 0.2f));
+    views.show(View::Interior);
+    const Result first = views.update(now);
+    check(first.cut && first.inside && first.changed, "into the car it cuts");
+    check(near(now.car.axes.toLocal(first.pose.position - now.car.position), *now.car.eyes), "the camera is where the driver's eyes are");
+    check(apart(first.pose.axes, now.car.axes) < 1e-3f, "it looks ahead");
+    check(near(first.pose.fieldOfView, 70 * kRadians), "it has a field of view of its own");
+
+    views.look(-600, 100);
+    const Vec3 left = now.car.axes.toLocal(after(views, now, 0.5f).pose.axes.forward);
+    check(left.x < -0.8f && left.y > 0.1f, "the mouse to the left and ahead looks left and up");
+    views.look(-9000, 0);
+    check(now.car.axes.toLocal(after(views, now, 0.5f).pose.axes.forward).z > -0.9f, "the driver can't turn his head all the way round");
+
+    Moment back = now;
+    back.stickAhead = -1;
+    after(views, now, 6);
+    check(now.car.axes.toLocal(after(views, back, 1).pose.axes.forward).z < -0.95f, "the key for looking back looks back");
+
+    views.move(50, -100, 2);
+    const Vec3 moved = now.car.axes.toLocal(after(views, now, 6).pose.position - now.car.position) - *now.car.eyes;
+    check(near(moved, {0.1f, 0.04f, -0.2f}), "holding the key, the mouse moves the driver's head");
+    Moment other = now;
+    other.car.number = 8;
+    check(near(now.car.axes.toLocal(after(views, other, 1).pose.position - now.car.position), *now.car.eyes), "... in this car only");
+
+    Moment scene = now;
+    scene.playerDrives = false;
+    const Result game = views.update(scene);
+    check(!game.changed && game.cut && !game.inside, "in the game's own scenes its camera is back");
+    Moment empty = now;
+    empty.car.eyes.reset();
+    check(!after(views, empty, 0.1f).inside, "a car without a driver's seat shows the normal view");
+}
+
+void bonnet()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    Moment now = momentOf(looking(0.4f, 0));
+    now.onBonnet = true;
+    now.shown.position = now.car.position + now.car.axes.toWorld({0, 0.85f, 1.6f});
+    now.shown.axes = now.car.axes;
+    check(!after(views, now, 0.5f).changed, "the camera on the bonnet stays the game's own");
+    views.look(300, 0);
+    const Result result = after(views, now, 0.5f);
+    check(near(result.pose.position, now.shown.position) && now.car.axes.toLocal(result.pose.axes.forward).x > 0.4f, "there the mouse turns the head and doesn't move it");
+}
+
+void files()
+{
+    const std::filesystem::path plugin = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest.asi";
+    const std::filesystem::path ini = std::filesystem::path(plugin).replace_extension(".ini");
+    std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nSensitivity=2.5\nReturnAfter=abc\n[Seats]\n42=0.1 -0.05 0.2\n";
+    const SettingsFile file(plugin);
+    Settings settings = file.load();
+    check(settings.key == 0x78, "the key is read");
+    check(settings.order == std::vector{View::Far, View::Interior} && settings.last == View::Interior, "the order is read, without what isn't a view");
+    check(near(settings.mouse.sensitivity, 2.5f) && near(settings.mouse.returnAfter, 2), "numbers are read, and nonsense keeps the default");
+    check(near(settings.interior.heads[42], {0.1f, -0.05f, 0.2f}), "the seat of a car is read");
+    file.saveHead(1824408423, Vec3{0.01f, 0.02f, -0.03f});
+    file.saveHead(42, std::nullopt);
+    file.saveBehind(View::Close, {0.5f, 0.25f});
+    file.saveLast(View::Far);
+    settings = file.load();
+    check(near(settings.interior.heads[1824408423], {0.01f, 0.02f, -0.03f}) && !settings.interior.heads.contains(42), "a moved head is saved, and forgotten again");
+    check(near(settings.close.distance, 0.5f) && near(settings.close.height, 0.25f) && settings.last == View::Far, "a moved camera and the last view are saved");
+    std::filesystem::remove(ini);
+    settings = file.load();
+    check(settings.key == 'C' && settings.order.size() == 4 && near(settings.far_.distance, 1.6f), "without the file everything has its default");
+}
+
+} // namespace
+
+int main()
+{
+    turns();
+    order();
+    normal();
+    standing();
+    limits();
+    farAndClose();
+    walls();
+    interior();
+    bonnet();
+    files();
+    std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);
+    return g_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

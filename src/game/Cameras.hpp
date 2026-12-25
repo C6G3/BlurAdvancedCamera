@@ -20,10 +20,12 @@ struct Camera {
     Quaternion turn;           // 48  what the picture shows
     float fieldOfView;         // 58  radians
     float nearBorder;          // 5C  what is nearer isn't drawn. 0: the game chooses, about 0.12 m
-    std::byte unknown60[0x3C];
-    float seconds;             // 9C  since the picture before
+    std::byte unknown60[0x10];
+    Vec3 lastPosition;         // 70  the picture before. How far the camera has moved since is how much things blur
+    Quaternion lastTurn;       // 7C
+    float lastFieldOfView;     // 8C
 };
-static_assert(offsetof(Camera, position) == 0x2C && offsetof(Camera, fieldOfView) == 0x58 && offsetof(Camera, seconds) == 0x9C);
+static_assert(offsetof(Camera, position) == 0x2C && offsetof(Camera, fieldOfView) == 0x58 && offsetof(Camera, lastFieldOfView) == 0x8C);
 
 /// The cameras of one player on his car. The game calls it "VehicleFeed".
 struct Feed {
@@ -65,10 +67,15 @@ struct Vehicle {
     Vec3 position;           // 130
     std::byte unknown13C[0xEC];
     const std::byte* motion; // 228  how it moves
-    std::byte unknown22C[0xA4];
+    std::byte unknown22C[0x10];
+    const void* ray;         // 23C  looks for walls
+    std::byte unknown240[0x88];
+    std::uint32_t body;      // 2C8  the number its parts have for bumping into things
+    std::byte unknown2CC[4];
     std::uint32_t number;    // 2D0  which car it is
 };
-static_assert(offsetof(Vehicle, position) == 0x130 && offsetof(Vehicle, motion) == 0x228 && offsetof(Vehicle, number) == 0x2D0);
+static_assert(offsetof(Vehicle, position) == 0x130 && offsetof(Vehicle, motion) == 0x228 && offsetof(Vehicle, ray) == 0x23C);
+static_assert(offsetof(Vehicle, body) == 0x2C8 && offsetof(Vehicle, number) == 0x2D0);
 inline constexpr std::size_t kSpeedInMotion = 0x98; ///< a Vec3 of the world, metres per second
 
 /// What the game knows about a car ("AmaxVehicle"). Places: right, up, forward.
@@ -81,13 +88,6 @@ struct CarRecord {
 };
 static_assert(offsetof(CarRecord, driver) == 0x1B0 && offsetof(CarRecord, rightHandDrive) == 0x1D8);
 
-/// What looks for walls between two points.
-struct Ray {
-    std::uintptr_t methods = address::kRayMethods;
-    const void* walls = nullptr;
-    int kind = 0;
-};
-
 inline const Vehicle* vehicleOf(const Feed& feed)
 {
     return reinterpret_cast<const Vehicle*(__cdecl*)(const std::uint32_t*)>(address::kVehicle)(&feed.vehicle);
@@ -98,28 +98,32 @@ inline const CarRecord* recordOf(std::uint32_t number)
     return reinterpret_cast<const CarRecord*(__thiscall*)(std::uintptr_t, std::uint32_t)>(address::kFindCar)(address::kCarList, number);
 }
 
-/// What one can bump into on the track, or null when there is none.
-inline const void* walls()
+/// How much of the way from one point to another is free for a camera of this car, 0 to 1. Cars don't count, and neither
+/// does what lies around loose: the game's own camera behind the car asks with the same numbers.
+inline float freeWay(const Vehicle& vehicle, const Vec3& from, const Vec3& to)
 {
-    const auto* game = *reinterpret_cast<const std::byte* const*>(address::kGame);
-    const auto* race = game != nullptr ? *reinterpret_cast<const std::byte* const*>(game + address::kRaceOffset) : nullptr;
-    const auto* part = race != nullptr ? *reinterpret_cast<const std::byte* const*>(race + address::kRacePartOffset) : nullptr;
-    const auto* track = part != nullptr ? reinterpret_cast<const std::byte*(__thiscall*)(const void*)>(address::kTrack)(part) : nullptr;
-    return track != nullptr ? *reinterpret_cast<const void* const*>(track + address::kWallsOffset) : nullptr;
+    struct Walls {
+        std::uint32_t unknown00 = 0xFFFFFFFF, unknown04 = 0x40;
+        std::uint32_t notThisBody;
+        std::uint32_t unknown0C = 0, unknown10 = 0, unknown14 = 0xFFFFFFFF;
+        std::uint32_t kinds = 0xFFFFFFE1;
+        bool theOpposite = false;
+    };
+    constexpr float kThickness = 0.35f; // metres: so far the camera keeps from them
+    if (vehicle.ray == nullptr)
+        return 1;
+    const Walls walls{.notThisBody = vehicle.body};
+    using Function = float(__thiscall*)(const void*, const Vec3*, const Vec3*, float, Vec3*, int, const Walls*);
+    return reinterpret_cast<Function>(address::kFreeWay)(vehicle.ray, &from, &to, kThickness, nullptr, 0, &walls);
 }
 
-inline float freeWay(const Ray& ray, const Vec3& from, const Vec3& to, float thickness)
-{
-    using Function = float(__thiscall*)(const Ray*, const Vec3*, const Vec3*, float, Vec3*, int, const void*);
-    return reinterpret_cast<Function>(address::kFreeWay)(&ray, &from, &to, thickness, nullptr, 0, nullptr);
-}
+/// The answers to kViewOf and kSoundOfView for the camera on the bonnet.
+inline constexpr int kViewOnBonnet = 1, kSoundOnBonnet = 4;
 
 inline void setView(Feed& feed, int view, float seconds)
 {
     reinterpret_cast<void(__thiscall*)(Feed*, int, float)>(address::kSetView)(&feed, view, seconds);
 }
-
-inline void forgetMovement(Camera& camera) { reinterpret_cast<void(__thiscall*)(Camera*)>(address::kForgetMovement)(&camera); }
 
 /// Did the player just press the game's own button for the camera?
 inline bool cameraButtonPressed(const Feed& feed)

@@ -20,6 +20,9 @@ camera::Game* g_game = nullptr; ///< never deleted: the game calls into it until
 void(__fastcall* g_showCameras)(blur::Cameras*, void*, float) = nullptr;
 void(__fastcall* g_changeView)(blur::Feed*, void*, float) = nullptr;
 LRESULT(__fastcall* g_windowMessage)(void*, void*, HWND, UINT, WPARAM, LPARAM) = nullptr;
+void(__fastcall* g_showPowerUps)(void*, void*) = nullptr;
+int(__stdcall* g_viewOf)(int) = nullptr;
+int(__fastcall* g_soundOfView)(blur::Feed*, void*) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on with its own cameras.
 template <class Callable>
@@ -53,6 +56,27 @@ LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT
     return g_windowMessage(window, unused, handle, message, wParam, lParam);
 }
 
+bool g_powerUpsAsk = false; ///< a display of the power-ups is at work, so it is the one that asks for the view
+
+/// While the car's tail isn't in the picture, the power-ups have to be flat on the screen.
+void __fastcall onShowPowerUps(void* display, void* unused)
+{
+    g_powerUpsAsk = true;
+    g_showPowerUps(display, unused);
+    g_powerUpsAsk = false;
+}
+
+int __stdcall onViewOf(int player)
+{
+    const bool flat = g_powerUpsAsk && player == 0 && g_game != nullptr && g_game->isTailHidden();
+    return flat ? blur::kViewOnBonnet : g_viewOf(player);
+}
+
+int __fastcall onSoundOfView(blur::Feed* feed, void* unused)
+{
+    return g_game != nullptr && g_game->isInside() ? blur::kSoundOnBonnet : g_soundOfView(feed, unused);
+}
+
 void start()
 {
     wchar_t file[MAX_PATH];
@@ -65,6 +89,9 @@ void start()
     g_game = new camera::Game(camera::SettingsFile(plugin));
     if (MH_Initialize() == MH_OK && camera::hook(blur::address::kWindowMessage, &onWindowMessage, g_windowMessage)
         && camera::hook(blur::address::kChangeView, &onChangeView, g_changeView)
+        && camera::hook(blur::address::kViewOf, &onViewOf, g_viewOf)
+        && camera::hook(blur::address::kShowPowerUps, &onShowPowerUps, g_showPowerUps)
+        && camera::hook(blur::address::kSoundOfView, &onSoundOfView, g_soundOfView)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");
         return;

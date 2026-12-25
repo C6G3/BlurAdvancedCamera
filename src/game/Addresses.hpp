@@ -24,24 +24,20 @@ inline constexpr std::uintptr_t kPressed = 0x00843460;
 inline constexpr int kButtonCamera = 0x25;
 inline constexpr int kButtonMenu = 0x17; ///< the game ignores the other one while this is down
 
-/// A camera's picture before the last one becomes the same as the last (camera in ECX): there was a cut, so nothing blurs.
-inline constexpr std::uintptr_t kForgetMovement = 0x00589060;
-
 /// The car behind the number that a feed keeps (pointer to the number, cdecl), or null.
 inline constexpr std::uintptr_t kVehicle = 0x00410080;
 
-/// How far the way is free from one point to another, 0 to 1 (ray in ECX, from, to, thickness, side of the wall or null, 0,
-/// what counts as a wall or null). The game's cameras look for walls with it.
+/// How far the way is free from one point to another, 0 to 1 (a car's ray in ECX, from, to, thickness, side of the wall or
+/// null, 0, what counts as a wall or null). The game's cameras look for walls with it.
 inline constexpr std::uintptr_t kFreeWay = 0x0040FB20;
-inline constexpr std::uintptr_t kRayMethods = 0x00E64644;
 
-/// Here stands the address of the game object, null until the game has started. From there it goes to the race, to the
-/// track in it (kTrack: race in ECX), and to what one can bump into on the track.
-inline constexpr std::uintptr_t kGame = 0x011AA04C;
-inline constexpr std::uintptr_t kRaceOffset = 0xC90;
-inline constexpr std::uintptr_t kRacePartOffset = 0x30;
-inline constexpr std::uintptr_t kTrack = 0x00B82490;
-inline constexpr std::uintptr_t kWallsOffset = 0x3B4;
+/// Shows the power-ups the player has collected (display in ECX). There are two displays: one on the car's tail, and one
+/// flat on the screen for the camera on the bonnet. Each asks kViewOf (player) whether it is its turn.
+inline constexpr std::uintptr_t kShowPowerUps = 0x00C58130;
+inline constexpr std::uintptr_t kViewOf = 0x00434E00;
+
+/// How the engine shall sound for a feed's view (feed in ECX): 0 as from outside, 4 as from the camera on the bonnet.
+inline constexpr std::uintptr_t kSoundOfView = 0x004127E0;
 
 /// The list of all cars, and a function that finds one by its number (list in ECX), or null.
 inline constexpr std::uintptr_t kCarList = 0x01222130;

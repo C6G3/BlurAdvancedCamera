@@ -31,7 +31,7 @@ struct Moment {
     Pose behind;       ///< its camera behind the car, also while it shows the one on the bonnet
     bool onBonnet = false; ///< it shows the one on the bonnet
     float stickRight = 0;  ///< the controller's stick for looking around, -1 to 1
-    float stickAhead = 0;  ///< -1 alone is also what the key for looking back does
+    float stickAhead = 0;  ///< -1 alone is also what the key for looking back does: the game's cameras turn round
     bool playerDrives = false; ///< false in the scenes where the game takes the camera
     Car car;
 };
@@ -41,6 +41,7 @@ struct Result {
     bool changed = false;    ///< false: leave the game's own picture as it is
     bool cut = false;        ///< it has nothing to do with the picture before
     bool inside = false;     ///< from the driver's eyes
+    bool tailHidden = false; ///< the car's tail isn't in the picture, and neither are the power-ups the game shows there
 };
 
 /// How much of the way between two points is free, 0 to 1.

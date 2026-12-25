@@ -1,6 +1,5 @@
 #include "Game.hpp"
 
-#include "Keys.hpp"
 #include "Log.hpp"
 
 namespace camera {
@@ -13,10 +12,8 @@ using namespace std::chrono_literals;
 constexpr float kHeadSide = 0.398f;
 constexpr float kEyesUp = 0.83f, kEyesForward = -0.12f;
 
-constexpr float kThickness = 0.2f;     ///< metres the camera keeps from walls: the game's own value
-constexpr float kNearInside = 0.04f;   ///< in the car, things may be this near
-constexpr auto kPause = 250ms;         ///< no picture for so long: there was a menu, and the mouse was meant for that
-constexpr auto kHold = 350ms;          ///< the key held for so long moves the camera instead of changing it
+constexpr float kNearInside = 0.04f; ///< in the car, things may be this near
+constexpr auto kPause = 1s;          ///< no picture for so long: there was a menu, and the key and the mouse were meant for that
 
 Pose poseOf(const blur::Camera& camera) { return {camera.position, axesOf(camera.turn), camera.fieldOfView}; }
 
@@ -30,25 +27,12 @@ std::optional<Vec3> eyesOf(std::uint32_t number)
     return car->driver + Vec3{side, kEyesUp, kEyesForward};
 }
 
-bool gameIsInFront()
-{
-    DWORD process = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &process);
-    return process == GetCurrentProcessId();
-}
-
 } // namespace
 
 Game::Game(const SettingsFile& file)
-    : m_file(file), m_views(file.load(), [this](const Vec3& from, const Vec3& to) { return freeWay(from, to); })
+    : m_file(file), m_views(file.load(), [this](const Vec3& from, const Vec3& to) { return blur::freeWay(*m_vehicle, from, to); }),
+      m_input(m_views.settings().key)
 {
-}
-
-float Game::freeWay(const Vec3& from, const Vec3& to) const
-{
-    blur::Ray ray;
-    ray.walls = blur::walls();
-    return ray.walls != nullptr ? blur::freeWay(ray, from, to, kThickness) : 1.0f;
 }
 
 void Game::save() const
@@ -89,33 +73,23 @@ void Game::showOther(View before)
 }
 
 /// A short press shows the next view. While the key is held, the mouse moves the camera; the right button undoes that.
-void Game::readKey(bool playerDrives)
+void Game::readKey(const Input::News& news, bool playerDrives)
 {
-    const Clock::time_point now = Clock::now();
-    const bool down = playerDrives && gameIsInFront() && isDown(m_views.settings().key);
-    if (down && !m_down) {
-        m_pressed = now;
-        m_moving = false;
+    const bool wasMoving = m_moving;
+    m_moving = playerDrives && news.key.held && m_views.view() != View::Normal;
+    if (m_moving && news.rightButton)
+        m_views.moveBack();
+    if (wasMoving && !m_moving)
+        save();
+    if (!playerDrives)
+        return;
+    // The game's own camera can't be moved, so there it doesn't matter how long the key was down.
+    const int presses = news.key.presses + (news.key.letGo && !wasMoving ? 1 : 0);
+    for (int i = 0; i < presses; ++i) {
+        const View before = m_views.view();
+        m_views.next();
+        showOther(before);
     }
-    if (down && now - m_pressed > kHold && m_views.view() != View::Normal) {
-        if (!m_moving)
-            m_mouse.take();
-        m_moving = true;
-        if (isDown(VK_RBUTTON))
-            m_views.moveBack();
-    }
-    if (!down && m_down && playerDrives) {
-        if (m_moving)
-            save();
-        else {
-            const View before = m_views.view();
-            m_views.next();
-            showOther(before);
-        }
-    }
-    if (!down)
-        m_moving = false;
-    m_down = down;
 }
 
 bool Game::onCameraButton(blur::Feed& feed)
@@ -135,12 +109,6 @@ bool Game::onCameraButton(blur::Feed& feed)
     return true;
 }
 
-void Game::onWindowMessage(UINT message, WPARAM wParam, LPARAM lParam)
-{
-    if (message == WM_INPUT && GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT) // not while another program is in front
-        m_mouse.hear(lParam);
-}
-
 void Game::onCameras(blur::Cameras& cameras, float seconds)
 {
     blur::Feed* feed = cameras.playerCount > 0 && cameras.players != nullptr ? cameras.players[0].feed : nullptr;
@@ -149,6 +117,7 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     if (vehicle == nullptr) {
         m_feed = nullptr;
         m_vehicle = nullptr;
+        m_inside = m_tailHidden = false;
         return;
     }
     if (feed != m_feed || vehicle != m_vehicle || vehicle->number != m_number) { // another race, or another car
@@ -164,16 +133,16 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
 
     const Clock::time_point time = Clock::now();
     if (time - m_last > kPause)
-        m_mouse.take();
+        m_input.take();
     m_last = time;
 
     const bool playerDrives = feed->mayChange && feed->isShown;
-    readKey(playerDrives);
-    const Mouse::Steps steps = m_mouse.take();
+    const Input::News news = m_input.take();
+    readKey(news, playerDrives);
     if (m_moving)
-        m_views.move(steps.right, steps.ahead, steps.wheel);
+        m_views.move(news.right, news.ahead, news.wheel);
     else if (playerDrives)
-        m_views.look(steps.right, steps.ahead);
+        m_views.look(news.right, news.ahead);
 
     Moment now;
     now.seconds = seconds;
@@ -197,12 +166,17 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
         shown.turn = shown.withoutShaking = quaternionOf(result.pose.axes);
         shown.fieldOfView = result.pose.fieldOfView;
     }
-    if (result.inside || m_ownBorder) {
-        shown.nearBorder = result.inside ? kNearInside : 0.0f;
-        m_ownBorder = result.inside;
+    if (result.changed || result.cut) {
+        const Pose& last = result.cut ? result.pose : m_lastPose;
+        shown.lastPosition = last.position;
+        shown.lastTurn = quaternionOf(last.axes);
+        shown.lastFieldOfView = last.fieldOfView;
     }
-    if (result.cut)
-        blur::forgetMovement(shown);
+    if (result.inside || m_inside)
+        shown.nearBorder = result.inside ? kNearInside : 0.0f;
+    m_lastPose = result.pose;
+    m_inside = result.inside;
+    m_tailHidden = result.tailHidden;
     if (m_views.settings().trace)
         trace(*feed, *vehicle, result);
 }

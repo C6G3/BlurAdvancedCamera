@@ -3,9 +3,9 @@ add_library(advanced_camera STATIC
     Game.cpp
     GameCheck.cpp
     Guard.cpp
+    Input.cpp
     Keys.cpp
     Log.cpp
-    Mouse.cpp
     Settings.cpp
     Views.cpp)
 target_link_libraries(advanced_camera PUBLIC project_options minhook user32)

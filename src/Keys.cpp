@@ -24,6 +24,9 @@ constexpr NamedKey kNamedKeys[] = {
     {"MOUSE3", VK_MBUTTON}, {"MOUSE4", VK_XBUTTON1}, {"MOUSE5", VK_XBUTTON2},
 };
 
+/// Longer than a press: the key is being held. The count of Windows begins at 0 again after 49 days, which this survives.
+bool isLong(Key::Time since, Key::Time now) { return static_cast<long>(now - since) > 350; }
+
 } // namespace
 
 int keyCode(std::string_view name)
@@ -51,6 +54,35 @@ int keyCode(std::string_view name)
     return found != std::end(kNamedKeys) ? found->code : 0;
 }
 
-bool isDown(int code) { return (GetAsyncKeyState(code) & 0x8000) != 0; }
+void Key::press(Time time)
+{
+    if (m_down)
+        return;
+    m_down = true;
+    m_held = false;
+    m_since = time;
+}
+
+void Key::release(Time time)
+{
+    if (!m_down)
+        return;
+    m_down = false;
+    if (m_held || isLong(m_since, time))
+        m_letGo = true;
+    else
+        ++m_presses;
+}
+
+void Key::forget() { *this = Key(); }
+
+Key::News Key::take(Time now)
+{
+    m_held = m_held || (m_down && isLong(m_since, now));
+    const News news{m_presses, m_down && m_held, m_letGo};
+    m_presses = 0;
+    m_letGo = false;
+    return news;
+}
 
 } // namespace camera

@@ -1,5 +1,6 @@
 // Tries the views without the game: a car on an empty plane, the game's camera 5 m behind it, and a player with a mouse.
 
+#include "Keys.hpp"
 #include "Settings.hpp"
 #include "Views.hpp"
 
@@ -152,7 +153,8 @@ void farAndClose()
     check(distance > 1.5f * usual && distance < 1.8f * usual, "far is about 1.6 times as far away");
     views.show(View::Close);
     const float closer = length(after(views, now, 1).pose.position - middle);
-    check(closer > 0.5f * usual && closer < 0.7f * usual, "close is about 0.6 times as far away");
+    check(closer > 0.6f * usual && closer < 0.75f * usual, "close is about 0.7 times as far away");
+    check(views.update(now).tailHidden && !views.update(now).inside, "there the car's tail may be out of the picture");
 
     views.show(View::Far);
     Vec3 last = after(views, now, 1.0f / 60).pose.position;
@@ -178,13 +180,55 @@ void walls()
     Views views(settings, [&open](const Vec3&, const Vec3&) { return open; });
     const Moment now = momentOf();
     const Vec3 middle = now.car.position + kUp;
+    const auto behind = [&](const Result& result) { return -now.car.axes.toLocal(result.pose.position - middle).z; };
+    const auto above = [&](const Result& result) { return result.pose.position.y - middle.y; };
     views.show(View::Far);
-    const float usual = length(after(views, now, 1).pose.position - middle);
+    const Result usual = after(views, now, 1);
     open = 0.5f;
-    check(near(length(views.update(now).pose.position - middle), usual / 2, 0.01f), "a wall brings the camera in at once");
+    const Result wall = views.update(now);
+    check(near(behind(wall), behind(usual) / 2, 0.01f), "a wall brings the camera in at once");
+    open = 0;
+    check(above(views.update(now)) > 0.6f, "when there is hardly any room, it looks over the roof");
     open = 1;
-    check(length(views.update(now).pose.position - middle) < usual * 0.6f, "behind the wall it goes back out slowly");
-    check(near(length(after(views, now, 1).pose.position - middle), usual, 0.01f), "... and all the way");
+    check(behind(views.update(now)) < behind(usual) * 0.4f, "behind the wall it goes back out slowly");
+    check(near(after(views, now, 1).pose.position, usual.pose.position, 0.01f), "... and all the way");
+}
+
+void key()
+{
+    Key key;
+    key.press(1000);
+    key.release(1080);
+    Key::News news = key.take(1100);
+    check(news.presses == 1 && !news.held && !news.letGo, "a press that begins and ends between two pictures counts");
+    check(key.take(1200).presses == 0, "... once");
+
+    key.press(2000);
+    check(!key.take(2200).held && key.take(2400).held && key.take(5000).held, "a key that stays down is held");
+    key.release(5100);
+    news = key.take(5110);
+    check(news.presses == 0 && news.letGo && !news.held, "letting it go is no press");
+
+    key.press(6000);
+    key.take(6010);
+    key.release(6050);
+    key.press(6200);
+    key.release(6260);
+    check(key.take(6300).presses == 2, "two quick ones are two");
+
+    key.press(7000);
+    key.forget();
+    key.release(7050);
+    news = key.take(7100);
+    check(news.presses == 0 && !news.letGo, "what another window has seen doesn't count");
+
+    constexpr Key::Time kLast = 0xFFFFFFFF;
+    key.press(kLast - 40);
+    check(!key.take(20).held, "the clock of Windows may begin again");
+    key.release(60);
+    check(key.take(70).presses == 1, "... in the middle of a press");
+    key.press(8000);
+    check(!key.take(7990).held, "a message may be a little ahead of the clock");
 }
 
 void interior()
@@ -205,10 +249,16 @@ void interior()
     views.look(-9000, 0);
     check(now.car.axes.toLocal(after(views, now, 0.5f).pose.axes.forward).z > -0.9f, "the driver can't turn his head all the way round");
 
+    after(views, now, 6);
     Moment back = now;
     back.stickAhead = -1;
-    after(views, now, 6);
-    check(now.car.axes.toLocal(after(views, back, 1).pose.axes.forward).z < -0.95f, "the key for looking back looks back");
+    const Result behind = views.update(back);
+    check(behind.cut && !behind.inside && !behind.changed, "the key for looking back shows what the game shows then");
+    const Result again = views.update(now);
+    check(again.cut && again.inside, "... and let go, the driver's eyes again");
+    Moment window = now;
+    window.stickRight = 1;
+    check(now.car.axes.toLocal(after(views, window, 1).pose.axes.forward).x > 0.95f, "the controller's stick to the right looks out of the window");
 
     views.move(50, -100, 2);
     const Vec3 moved = now.car.axes.toLocal(after(views, now, 6).pose.position - now.car.position) - *now.car.eyes;
@@ -274,6 +324,7 @@ int main()
     limits();
     farAndClose();
     walls();
+    key();
     interior();
     bonnet();
     files();

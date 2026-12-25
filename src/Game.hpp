@@ -2,11 +2,12 @@
 // Connects the views with the running game: reads the cameras and the car out of its memory, listens to the key and the
 // mouse, and puts the picture back.
 
-#include "Mouse.hpp"
+#include "Input.hpp"
 #include "Settings.hpp"
 #include "Views.hpp"
 #include "game/Cameras.hpp"
 
+#include <atomic>
 #include <chrono>
 
 namespace camera {
@@ -21,10 +22,14 @@ public:
     /// The game asks whether its own button for the camera was pressed. True: the plugin has taken care of it.
     bool onCameraButton(blur::Feed& feed);
 
-    void onWindowMessage(UINT message, WPARAM wParam, LPARAM lParam);
+    void onWindowMessage(UINT message, WPARAM wParam, LPARAM lParam) { m_input.hear(message, wParam, lParam); }
+
+    /// About the picture of the first player: see Result.
+    bool isInside() const { return m_inside; }
+    bool isTailHidden() const { return m_tailHidden; }
 
 private:
-    void readKey(bool playerDrives);
+    void readKey(const Input::News& news, bool playerDrives);
     void showOther(View view);
     void save() const;
     float freeWay(const Vec3& from, const Vec3& to) const;
@@ -32,21 +37,20 @@ private:
 
     SettingsFile m_file;
     Views m_views;
-    Mouse m_mouse;
+    Input m_input;
 
     blur::Feed* m_feed = nullptr;             ///< the first player's
     const blur::Vehicle* m_vehicle = nullptr; ///< his car in this race
     std::uint32_t m_number = 0;
     std::optional<Vec3> m_eyes;
     int m_gameView = 0;          ///< which of its two cameras the game showed before one of ours
-    bool m_ownBorder = false;    ///< we have changed how near things are drawn
+    std::atomic<bool> m_inside = false, m_tailHidden = false;
+    bool m_moving = false; ///< the player holds the key and moves the camera with the mouse
+    Pose m_lastPose;       ///< the picture before
 
     using Clock = std::chrono::steady_clock;
-    Clock::time_point m_last{};  ///< the picture before
-    Clock::time_point m_pressed{}; ///< since when the key is down
+    Clock::time_point m_last{}; ///< ... and when that was
     Clock::time_point m_traced{};
-    bool m_down = false;
-    bool m_moving = false; ///< the player holds the key and moves the camera with the mouse
 };
 
 } // namespace camera

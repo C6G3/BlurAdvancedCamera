@@ -41,7 +41,7 @@ struct Settings {
         float height;   ///< metres higher than that
     };
     Behind far_{1.6f, 0.15f};
-    Behind close{0.62f, -0.1f};
+    Behind close{0.68f, 0};
 
     struct Interior {
         float fieldOfView = 70; ///< degrees

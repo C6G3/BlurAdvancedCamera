@@ -13,6 +13,7 @@ constexpr float kChange = 0.35f;           ///< seconds from one camera behind t
 constexpr float kMiddle = 1.0f;            ///< metres above the car's own middle: what the cameras behind it circle around
 constexpr float kWayOut = 1.2f;            ///< share per second by which the camera goes back out behind a wall
 constexpr float kNearest = 0.25f;          ///< a wall never brings it closer than this share
+constexpr float kOverRoof = 0.8f;          ///< metres it would rise until it is at the car's middle: it looks over the roof
 
 constexpr float kInsideYaw = 125 * kRadians, kInsideUp = 45 * kRadians, kInsideDown = 50 * kRadians;
 constexpr float kLowest = -4 * kRadians, kHighest = 78 * kRadians; ///< of the cameras behind the car, seen from the car
@@ -21,6 +22,8 @@ constexpr float kMoveStep = 0.002f; ///< metres for one step of the mouse
 constexpr float kWheelStep = 0.02f; ///< metres for one notch
 
 bool isBehind(View view) { return view != View::Interior; }
+
+bool looksBack(const Moment& now) { return now.stickAhead < -0.9f && std::abs(now.stickRight) < 0.3f; }
 
 float smooth(float share) { return share * share * (3 - 2 * share); }
 
@@ -162,7 +165,7 @@ Pose Views::around(const Moment& now, const Pose& base, const Settings::Behind& 
     const bool asTheGame = behind.distance == 1 && behind.height == 0 && std::abs(m_softYaw) < 0.01f && std::abs(up) < 0.01f;
     const float free = asTheGame ? 1.0f : std::max(m_freeWay(middle, middle + way), kNearest); // it has looked for walls itself
     share = free < share ? free : std::min(free, share + kWayOut * now.seconds);
-    pose.position = middle + way * share;
+    pose.position = middle + way * share + kUp * (kOverRoof * (1 - share));
     return pose;
 }
 
@@ -184,7 +187,8 @@ Result Views::update(const Moment& now)
 {
     m_car = now.car.number;
     View wanted = now.playerDrives ? m_view : View::Normal;
-    if (wanted == View::Interior && !now.car.eyes)
+    // Behind the driver is only his seat, so the game's own camera is what looks back.
+    if (wanted == View::Interior && (!now.car.eyes || looksBack(now)))
         wanted = View::Normal;
 
     Result result;
@@ -214,6 +218,7 @@ Result Views::update(const Moment& now)
         result.pose.fieldOfView = before.fieldOfView + (result.pose.fieldOfView - before.fieldOfView) * share;
     }
     result.inside = m_shown == View::Interior;
+    result.tailHidden = result.inside || m_shown == View::Close;
     const bool turned = std::abs(m_softYaw) > 1e-4f || std::abs(m_softPitch) > 1e-4f;
     result.changed = m_shown != View::Normal || m_change < 1 || turned;
     return result;

@@ -5,7 +5,6 @@
 namespace camera {
 namespace {
 
-constexpr float kStep = 0.1f * kRadians;   ///< the view turns so far for one step of the mouse
 constexpr float kSoftness = 0.045f;        ///< seconds the view is behind the mouse
 constexpr float kReturn = 0.45f;           ///< seconds the way back takes
 constexpr float kReturnSpeed = 2;          ///< metres per second: in a standing car the view stays where it is
@@ -79,7 +78,7 @@ void Views::look(float right, float ahead, bool holds)
 {
     if (!m_settings.mouse.looksAround)
         return;
-    const float step = kStep * m_settings.mouse.sensitivity;
+    const float step = kMouseStep * m_settings.mouse.sensitivity;
     m_yaw = wrapped(m_yaw + right * step);
     m_pitch += (m_settings.mouse.invertY ? -ahead : ahead) * step;
     if (holds || right != 0 || ahead != 0)
@@ -129,7 +128,7 @@ void Views::turn(const Moment& now)
 {
     m_still += now.seconds;
     const float patience = m_settings.mouse.returnAfter;
-    if (patience > 0 && m_still > patience && now.car.speed > kReturnSpeed) {
+    if (patience > 0 && m_still > patience && length(now.car.velocity) > kReturnSpeed) {
         const float left = 1 - follow(now.seconds, kReturn);
         m_yaw *= left;
         m_pitch *= left;

@@ -6,10 +6,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cwchar>
 #include <cwctype>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -42,6 +44,50 @@ std::vector<std::string> wordsOf(const std::wstring& text)
 }
 
 std::wstring sectionOf(std::uint32_t car) { return std::format(L"Car {}", car); }
+
+/// The next line of a text, without its end. `at` goes on to the one after it.
+std::string_view lineAt(std::string_view text, std::size_t& at)
+{
+    const std::size_t end = std::min(text.find('\n', at), text.size());
+    std::string_view line = text.substr(at, end - at);
+    at = std::min(end + 1, text.size());
+    if (line.ends_with('\r'))
+        line.remove_suffix(1);
+    return line;
+}
+
+/// "Free" for a line [Free], and nothing for any other.
+std::string_view sectionIn(std::string_view line)
+{
+    const std::size_t from = line.find_first_not_of(" \t");
+    const std::size_t to = line.find(']');
+    return from != std::string_view::npos && line[from] == '[' && to != std::string_view::npos ? line.substr(from + 1, to - from - 1) : std::string_view();
+}
+
+bool isSame(std::string_view a, std::string_view b)
+{
+    return std::ranges::equal(a, b, [](unsigned char c, unsigned char d) { return std::tolower(c) == std::tolower(d); });
+}
+
+bool hasSection(std::string_view text, std::string_view name)
+{
+    for (std::size_t at = 0; at < text.size();)
+        if (const std::string_view section = sectionIn(lineAt(text, at)); !section.empty() && isSame(section, name))
+            return true;
+    return false;
+}
+
+/// Where the part begins that the plugin writes.
+std::size_t placeOfCars(std::string_view text)
+{
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t begin = at;
+        const std::string_view line = lineAt(text, at);
+        if (line.starts_with("; ----") || isSame(sectionIn(line).substr(0, 4), "Car "))
+            return begin;
+    }
+    return text.size();
+}
 
 Vec3 withinReach(const Vec3& head) { return {std::clamp(head.x, -1.0f, 1.0f), std::clamp(head.y, -1.0f, 1.0f), std::clamp(head.z, -1.0f, 1.0f)}; }
 Settings::Behind withinReach(const Settings::Behind& behind) { return {std::clamp(behind.distance, 0.3f, 4.0f), std::clamp(behind.height, -1.0f, 4.0f)}; }
@@ -78,12 +124,61 @@ SettingsFile::SettingsFile(const std::filesystem::path& pluginFile)
     hasChanged();
 }
 
+std::string withMissingSections(std::string_view text, std::string_view complete)
+{
+    if (text.substr(0, 4).find('\0') != std::string_view::npos) // in two bytes per letter
+        return std::string(text);
+    const bool longEnds = text.find("\r\n") != std::string_view::npos;
+    std::string missing;
+    for (std::size_t at = 0; at < complete.size();) {
+        const std::string_view name = sectionIn(lineAt(complete, at));
+        if (name.empty() || isSame(name.substr(0, 4), "Car ") || hasSection(text, name))
+            continue;
+        // As far as its last value: what stands after that is about the next one.
+        std::string all = "[" + std::string(name) + "]\n", block;
+        for (std::size_t next = at; next < complete.size();) {
+            const std::string_view line = lineAt(complete, next);
+            if (!sectionIn(line).empty())
+                break;
+            all += std::string(line) + "\n";
+            if (!line.empty() && line.front() != ';')
+                block = all;
+        }
+        if (!block.empty())
+            missing += block + "\n";
+    }
+    if (missing.empty())
+        return std::string(text);
+    if (longEnds)
+        for (std::size_t at = 0; (at = missing.find('\n', at)) != std::string::npos; at += 2)
+            missing.insert(at, 1, '\r');
+    const std::size_t place = placeOfCars(text);
+    const std::string_view before = text.substr(0, place), end = longEnds ? "\r\n" : "\n";
+    std::string result(before);
+    if (!before.empty() && !before.ends_with('\n'))
+        result += end;
+    if (!before.empty() && place == text.size())
+        result += end;
+    return result + missing + std::string(text.substr(place));
+}
+
 void SettingsFile::create(std::string_view text) const
 {
-    std::error_code ignored;
-    if (text.empty() || std::filesystem::exists(m_file, ignored))
+    std::string there;
+    if (std::error_code ignored; std::filesystem::exists(m_file, ignored)) {
+        std::ifstream file(m_file, std::ios::binary);
+        there.assign(std::istreambuf_iterator<char>(file), {});
+        if (there.empty()) // the player wants it like that, or it can't be read
+            return;
+    }
+    const std::string wanted = there.empty() ? std::string(text) : withMissingSections(there, text);
+    if (wanted == there)
         return;
-    if (!std::ofstream(m_file, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size())))
+    const std::wstring fresh = m_file + L".new"; // first beside it, so that nothing in there gets lost halfway
+    std::ofstream file(fresh, std::ios::binary);
+    file.write(wanted.data(), static_cast<std::streamsize>(wanted.size()));
+    file.close();
+    if (!file || !MoveFileExW(fresh.c_str(), m_file.c_str(), MOVEFILE_REPLACE_EXISTING))
         warning("The settings can't be written next to the plugin. Everything stays as it is at first.");
 }
 
@@ -158,6 +253,28 @@ Settings SettingsFile::load() const
     settings.interior.showsHead = yes(L"Interior", L"Head", settings.interior.showsHead);
     settings.interior.showsArms = yes(L"Interior", L"Arms", settings.interior.showsArms);
     settings.interior.showsBody = yes(L"Interior", L"Body", settings.interior.showsBody);
+
+    const auto keyIn = [&text](const wchar_t* key, int usual) {
+        const std::vector<std::string> name = wordsOf(text(L"Free", key));
+        const int code = name.empty() ? usual : keyCode(name.front());
+        if (code == 0)
+            warning("[Free] {}={} is no key the plugin knows; {} it is", std::filesystem::path(key).string(), name.front(), keyName(usual));
+        return code != 0 ? code : usual;
+    };
+    if (const std::vector<std::string> names = wordsOf(text(L"Free", L"Keys")); !names.empty()) {
+        std::array<int, kWays> keys{};
+        for (std::size_t i = 0; i < std::min(names.size(), keys.size()); ++i)
+            keys[i] = keyCode(names[i]);
+        if (names.size() == keys.size() && std::ranges::find(keys, 0) == keys.end())
+            settings.free.keys = keys;
+        else
+            warning("[Free] Keys has to be six keys: ahead, back, left, right, up, down. W, S, A, D, E, Q it is");
+    }
+    settings.free.fast = keyIn(L"Fast", settings.free.fast);
+    settings.free.hud = keyIn(L"Hud", settings.free.hud);
+    settings.free.speed = number(L"Free", L"Speed", settings.free.speed, kSlowest, kFastest);
+    settings.free.hint = yes(L"Free", L"Hint", settings.free.hint);
+
     settings.trace = yes(L"Views", L"Trace", settings.trace);
     return settings;
 }
@@ -198,6 +315,12 @@ void SettingsFile::saveLast(View view) const
     const std::string_view name = nameOf(view);
     const std::wstring value(name.begin(), name.end());
     write(L"Views", L"Last", &value);
+}
+
+void SettingsFile::saveSpeed(float speed) const
+{
+    const std::wstring value = std::format(L"{:.1f}", speed);
+    write(L"Free", L"Speed", &value);
 }
 
 std::wstring SettingsFile::read(const std::wstring& section, const wchar_t* key) const

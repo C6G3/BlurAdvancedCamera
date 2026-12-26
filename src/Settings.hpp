@@ -3,6 +3,7 @@
 
 #include "Math.hpp"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -20,6 +21,12 @@ enum class View {
 };
 
 std::string_view nameOf(View view);
+
+inline constexpr float kMouseStep = 0.1f * kRadians; ///< a view turns so far for one step of the mouse
+inline constexpr float kSlowest = 0.2f, kFastest = 300; ///< the free camera, metres per second
+
+/// Which way a key flies the free camera.
+enum Way { kAhead, kBack, kToLeft, kToRight, kUpwards, kDownwards, kWays };
 
 struct Settings {
     int key = 'C'; ///< shows the next view: a virtual key code of Windows
@@ -50,6 +57,15 @@ struct Settings {
         bool showsHead = false, showsArms = true, showsBody = true; ///< of the driver in whose place one sits
     } interior;
 
+    /// The free camera. Its keys are virtual key codes of Windows.
+    struct Free {
+        std::array<int, kWays> keys{'W', 'S', 'A', 'D', 'E', 'Q'}; ///< by Way
+        int fast = 0x10;   ///< Shift
+        int hud = 'H';     ///< hides what the game writes on the picture
+        float speed = 8;   ///< metres per second
+        bool hint = true;  ///< says at the beginning which keys there are
+    } free;
+
     bool trace = false; ///< write once a second to the log where everything is
 };
 
@@ -71,12 +87,13 @@ public:
     explicit SettingsFile(const std::filesystem::path& pluginFile);
 
     /// Writes the file with all its explanations, when there is none yet. It isn't in the zip of the plugin, because then an
-    /// update would take everybody's places away.
+    /// update would take everybody's places away. A file from an older version only gets the sections it hasn't got.
     void create(std::string_view text) const;
     Settings load() const;
     /// Has anybody written to the file since the last call, the plugin itself included?
     bool hasChanged();
     void saveLast(View view) const;
+    void saveSpeed(float speed) const; ///< of the free camera
 
     struct Car {
         Places own;   ///< what the player has changed
@@ -93,5 +110,9 @@ private:
     std::wstring m_file;
     std::filesystem::file_time_type m_written{};
 };
+
+/// The text of an ini, with the sections of `complete` that it hasn't got, except those of cars. They go in front of the first car,
+/// so that what the plugin writes itself stays at the end.
+std::string withMissingSections(std::string_view text, std::string_view complete);
 
 } // namespace camera

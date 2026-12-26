@@ -1,5 +1,5 @@
-// BlurAdvancedCamera.asi: a plugin for Blur (2010, PC) with more views on the car, and looking around with the mouse. An
-// .asi file is an ordinary DLL; the ASI loader (dinput8.dll) loads it into the game and calls InitializeASI().
+// BlurAdvancedCamera.asi: a plugin for Blur (2010, PC) with more views on the car, looking around with the mouse, and a free
+// camera. An .asi file is an ordinary DLL; the ASI loader (dinput8.dll) loads it into the game and calls InitializeASI().
 
 #include "Game.hpp"
 #include "GameCheck.hpp"
@@ -25,6 +25,11 @@ void(__fastcall* g_showPowerUps)(blur::PowerUpDisplay*, void*) = nullptr;
 int(__stdcall* g_viewOf)(int) = nullptr;
 int(__fastcall* g_soundOfView)(blur::Feed*, void*) = nullptr;
 bool(__fastcall* g_moveSkin)(void*, void*, void*, void*, void*, const blur::Skin*) = nullptr;
+void(__fastcall* g_everyPicture)(blur::Cameras*, void*) = nullptr;
+void(__fastcall* g_beginPhotoMode)(blur::Cameras*, void*) = nullptr;
+void(__fastcall* g_photoWalls)(blur::PhotoCamera*, void*) = nullptr;
+void(__fastcall* g_photoGround)(blur::PhotoCamera*, void*) = nullptr;
+void(__fastcall* g_pollKeyboard)(char*, void*) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on with its own cameras.
 template <class Callable>
@@ -33,6 +38,8 @@ void carefully(const char* what, Callable&& callable)
     camera::Crash crash;
     if (g_game == nullptr || camera::runGuarded(callable, crash))
         return;
+    if (g_game->hidesDisplays())
+        blur::showDisplays(true);
     g_game = nullptr;
     camera::failure("{} went wrong ({}). The plugin is switched off until the next start.", what, crash.describe());
 }
@@ -51,11 +58,79 @@ void __fastcall onChangeView(blur::Feed* feed, void* unused, float seconds)
         g_changeView(feed, unused, seconds);
 }
 
+void __fastcall onEveryPicture(blur::Cameras* cameras, void* unused)
+{
+    g_everyPicture(cameras, unused);
+    carefully("The picture", [&] { g_game->onEveryPicture(*cameras); });
+}
+
+void __fastcall onBeginPhotoMode(blur::Cameras* cameras, void* unused)
+{
+    g_beginPhotoMode(cameras, unused);
+    carefully("The photo mode", [&] { g_game->onPhotoMode(*cameras); });
+}
+
+void __fastcall onPhotoWalls(blur::PhotoCamera* photo, void* unused)
+{
+    bool done = false;
+    carefully("The photo mode", [&] { done = g_game->onPhotoStep(*photo); });
+    if (!done)
+        g_photoWalls(photo, unused);
+}
+
+void __fastcall onPhotoGround(blur::PhotoCamera* photo, void* unused)
+{
+    if (g_game == nullptr || !g_game->isFree(*photo))
+        g_photoGround(photo, unused);
+}
+
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (g_game != nullptr)
-        g_game->onWindowMessage(handle, message, wParam, lParam);
+    if (g_game != nullptr && g_game->onWindowMessage(handle, message, wParam, lParam))
+        return 0;
     return g_windowMessage(window, unused, handle, message, wParam, lParam);
+}
+
+/// Stands in the place of the game's keyboard (IDirectInputDevice8) while the game looks at it. It uses only two of its functions then.
+struct FilteredKeyboard {
+    static constexpr int kAcquire = 7, kGetDeviceState = 9; ///< their places in the table of functions
+
+    void** functions;
+    void* real;
+
+    static void* realFunction(void* self, int index) { return (*static_cast<void***>(static_cast<FilteredKeyboard*>(self)->real))[index]; }
+
+    static HRESULT __stdcall acquire(void* self)
+    {
+        return reinterpret_cast<HRESULT(__stdcall*)(void*)>(realFunction(self, kAcquire))(static_cast<FilteredKeyboard*>(self)->real);
+    }
+
+    static HRESULT __stdcall read(void* self, DWORD size, void* keys)
+    {
+        void* const real = static_cast<FilteredKeyboard*>(self)->real;
+        const HRESULT result = reinterpret_cast<HRESULT(__stdcall*)(void*, DWORD, void*)>(realFunction(self, kGetDeviceState))(real, size, keys);
+        if (SUCCEEDED(result))
+            carefully("The keyboard", [&] { g_game->onKeyboard(static_cast<unsigned char*>(keys), size); });
+        return result;
+    }
+};
+
+void __fastcall onPollKeyboard(char* keyboard, void* unused)
+{
+    static void* s_functions[32] = {};
+    s_functions[FilteredKeyboard::kAcquire] = reinterpret_cast<void*>(&FilteredKeyboard::acquire);
+    s_functions[FilteredKeyboard::kGetDeviceState] = reinterpret_cast<void*>(&FilteredKeyboard::read);
+    void*& device = *reinterpret_cast<void**>(keyboard + blur::address::kDeviceInKeyboard);
+    static std::recursive_mutex s_reading; // the loading screen has a thread of its own, and mustn't find the other one's keyboard here
+    const std::lock_guard lock(s_reading);
+    if (g_game == nullptr || device == nullptr) {
+        g_pollKeyboard(keyboard, unused);
+        return;
+    }
+    FilteredKeyboard filtered{s_functions, device};
+    device = &filtered;
+    g_pollKeyboard(keyboard, unused);
+    device = filtered.real;
 }
 
 bool g_powerUpsAsk = false; ///< a display of the power-ups is at work, so it is the one that asks for the view
@@ -89,8 +164,8 @@ int __fastcall onSoundOfView(blur::Feed* feed, void* unused)
 bool __fastcall onMoveSkin(void* work, void* unused, void* steps, void* pose, void* skeleton, const blur::Skin* skin)
 {
     const bool result = g_moveSkin(work, unused, steps, pose, skeleton, skin);
-    if (const unsigned parts = g_game != nullptr ? g_game->hiddenOf(skin) : 0; parts != 0)
-        blur::hide(*skin, parts);
+    if (camera::Game* const game = g_game; game != nullptr && skin != nullptr)
+        game->onSkin(*skin);
     return result;
 }
 
@@ -119,6 +194,11 @@ void start()
         && camera::hook(blur::address::kShowPowerUps, &onShowPowerUps, g_showPowerUps)
         && camera::hook(blur::address::kSoundOfView, &onSoundOfView, g_soundOfView)
         && camera::hook(blur::address::kMoveSkin, &onMoveSkin, g_moveSkin)
+        && camera::hook(blur::address::kPollKeyboard, &onPollKeyboard, g_pollKeyboard)
+        && camera::hook(blur::address::kPhotoWalls, &onPhotoWalls, g_photoWalls)
+        && camera::hook(blur::address::kPhotoGround, &onPhotoGround, g_photoGround)
+        && camera::hook(blur::address::kBeginPhotoMode, &onBeginPhotoMode, g_beginPhotoMode)
+        && camera::hook(blur::address::kEveryPicture, &onEveryPicture, g_everyPicture)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");
         return;

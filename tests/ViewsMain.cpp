@@ -1,5 +1,8 @@
 // Tries the views without the game: a car on an empty plane, the game's camera 5 m behind it, and a player with a mouse.
 
+#include "FreeCamera.hpp"
+#include "Hint.hpp"
+#include "Input.hpp"
 #include "Keys.hpp"
 #include "Settings.hpp"
 #include "Views.hpp"
@@ -9,8 +12,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <format>
 #include <fstream>
 #include <random>
+
+#undef near // windows.h still has it from the days of 16 bits
 
 using namespace camera;
 
@@ -37,7 +44,7 @@ Moment momentOf(const Axes& axes = {}, const Vec3& place = {120, 8, -40})
     now.playerDrives = true;
     now.car.position = place;
     now.car.axes = axes;
-    now.car.speed = 30;
+    now.car.velocity = axes.forward * 30;
     now.car.eyes = Vec3{-0.36f, 0.8f, -0.1f};
     now.behind.position = place + axes.toWorld({0, 1.9f, -5});
     now.behind.axes = axes.axesToWorld(looking(0, -6 * kRadians));
@@ -171,7 +178,7 @@ void standing()
     Settings settings;
     Views views(settings, freeAlways);
     Moment now = momentOf();
-    now.car.speed = 0;
+    now.car.velocity = {};
     views.look(900, 0);
     const Result result = after(views, now, 6);
     check(result.pose.axes.forward.x > 0.9f, "in a standing car the view stays where the player has turned it");
@@ -390,6 +397,202 @@ void bonnet()
     check(near(result.pose.position, now.shown.position) && now.car.axes.toLocal(result.pose.axes.forward).x > 0.4f, "there the mouse turns the head and doesn't move it");
 }
 
+/// The free camera with a car that drives on, for so many seconds.
+Pose flown(FreeCamera& camera, Car& car, const FreeCamera::Flight& flight, float seconds, float speed = 8)
+{
+    constexpr float kStep = 1.0f / 60;
+    Pose pose;
+    FreeCamera::Flight step = flight;
+    for (float at = 0; at < seconds; at += kStep) {
+        car.position = car.position + car.velocity * kStep;
+        pose = camera.update(kStep, step, speed, {}, car);
+        step.right = step.ahead = step.closer = 0; // steps of the mouse come once, keys stay down
+    }
+    return pose;
+}
+
+void freeOutside()
+{
+    const Moment now = momentOf(looking(0.6f, 0.1f));
+    Car car = now.car;
+    FreeCamera camera;
+    camera.begin(now.shown, car);
+    const Pose first = flown(camera, car, {}, 1.0f / 60);
+    check(!camera.isCarried() && near(first.position, now.shown.position, 0.6f) && apart(first.axes, now.shown.axes) < 0.01f, "the free camera begins where the player was looking from");
+    const Pose stopped = flown(camera, car, {}, 3), later = flown(camera, car, {}, 1);
+    check(near(stopped.position, later.position, 0.01f) && length(stopped.position - now.shown.position) < 12, "the car drives away, and the camera comes to a stop");
+    check(length(car.position - later.position) > 100, "... it stands in the world");
+
+    const Pose ahead = flown(camera, car, {.way = {0, 0, 1}}, 2);
+    const Vec3 way = ahead.position - later.position;
+    check(length(way) > 14 && length(way) < 16.5f && dot(normalized(way, {}), later.axes.forward) > 0.999f, "a key flies it where it looks, 8 metres per second");
+    flown(camera, car, {}, 1);
+    const Pose before = flown(camera, car, {}, 0.01f), fast = flown(camera, car, {.way = {0, 0, 1}, .fast = true}, 2);
+    check(length(fast.position - before.position) > 56, "with the key for that it is four times as fast");
+    flown(camera, car, {.right = 900, .ahead = -300}, 1);
+    const Pose looks = flown(camera, car, {}, 0.01f), up = flown(camera, car, {.way = {0, 1, 0}}, 1);
+    check(near(std::atan2(looks.axes.forward.x, looks.axes.forward.z), 0.6f + 90 * kRadians, 0.01f), "the mouse turns it");
+    check(near(up.position.x, looks.position.x, 0.01f) && up.position.y - looks.position.y > 6, "up is up, wherever it looks");
+    const Pose top = flown(camera, car, {.ahead = 5000}, 1);
+    check(top.axes.up.y > 0 && top.axes.forward.y > 0.99f, "it doesn't turn over");
+}
+
+void freeInCar()
+{
+    Moment now = momentOf(looking(-1.1f, 0.15f));
+    Car car = now.car;
+    FreeCamera camera;
+    const Pose eyes{car.position + car.axes.toWorld(*car.eyes), car.axes, 70 * kRadians};
+    camera.begin(eyes, car);
+    const auto inCar = [&car](const Pose& pose) { return car.axes.toLocal(pose.position - car.position); };
+    Pose pose = flown(camera, car, {}, 2);
+    check(camera.isCarried() && near(inCar(pose), *car.eyes, 0.001f) && apart(pose.axes, car.axes) < 0.001f, "in the car the free camera goes along with it");
+    car.axes = car.axes.turnedAround(kUp, 0.5f);
+    pose = flown(camera, car, {}, 0.02f);
+    check(near(inCar(pose), *car.eyes, 0.001f) && apart(pose.axes, car.axes) < 0.001f, "... also around a corner");
+    pose = flown(camera, car, {.way = {1, 0, 0}}, 0.6f);
+    check(camera.isCarried() && inCar(pose).x > car.eyes->x + 0.4f && inCar(pose).x < car.eyes->x + 0.8f, "between the seats it flies slowly");
+
+    car.velocity = car.axes.forward * 40;
+    Vec3 last = pose.position;
+    float jump = 0;
+    for (int i = 0; i < 240 && camera.isCarried(); ++i) {
+        const Vec3 before = car.position;
+        pose = flown(camera, car, {.way = {0, 1, 0}}, 1.0f / 60);
+        jump = std::max(jump, length(pose.position - last) - length(car.position - before));
+        last = pose.position;
+    }
+    check(!camera.isCarried() && jump < 0.05f, "it leaves through the roof without a jump");
+    flown(camera, car, {}, 3);
+    check(length(car.position - flown(camera, car, {}, 0.02f).position) > 80, "... and lets the car drive on");
+    const Pose upright = flown(camera, car, {}, 0.02f);
+    check(near(upright.axes.right.y, 0, 0.001f), "outside it stands upright");
+
+    car.velocity = {};
+    car.position = upright.position - car.axes.toWorld(*car.eyes); // as if it had flown into it
+    flown(camera, car, {}, 0.05f);
+    check(camera.isCarried(), "a car that stands still takes it along again");
+    camera.begin(now.behind, car);
+    car.velocity = car.axes.forward * 40;
+    car.position = now.behind.position - car.axes.toWorld(*car.eyes);
+    flown(camera, car, {}, 0.5f);
+    camera.begin({car.position + Vec3{30, 5, 0}, {}, 1}, Car{});
+    car.position = Vec3{} + car.position;
+    check(!camera.isCarried(), "a car without a driver has no inside");
+}
+
+void freeZoom()
+{
+    const Moment now = momentOf();
+    Car car = now.car;
+    FreeCamera camera;
+    camera.begin(now.shown, car);
+    const float usual = flown(camera, car, {}, 0.1f).fieldOfView;
+    const float closer = flown(camera, car, {.closer = 5}, 1).fieldOfView;
+    check(near(usual, now.shown.fieldOfView) && closer < usual * 0.65f, "the wheel brings things closer");
+    const Vec3 from = flown(camera, car, {}, 0.02f).axes.forward, to = flown(camera, car, {.right = 100}, 0.5f).axes.forward;
+    check(std::acos(std::clamp(dot(from, to), -1.0f, 1.0f)) < 7 * kRadians, "... and then the mouse turns less");
+    check(near(flown(camera, car, {.asBefore = true}, 1).fieldOfView, usual, 0.01f), "a click with it goes back");
+    check(flown(camera, car, {.closer = -100}, 2).fieldOfView < 115 * kRadians, "it doesn't get wider than a lens can");
+}
+
+void freeKeys()
+{
+    Settings settings;
+    Input input;
+    input.setKeys(settings);
+    const auto place = [](int code) { return MapVirtualKeyW(code, MAPVK_VK_TO_VSC); }; // letters have the same number in DirectInput
+    constexpr std::size_t kArrowUp = 0xC8, kLeftShift = 0x2A;
+    std::array<unsigned char, 256> keys{};
+    const auto press = [&] {
+        keys.fill(0);
+        keys[place('W')] = keys[place('H')] = keys[place('C')] = keys[kArrowUp] = keys[kLeftShift] = 0x80;
+    };
+    press();
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('W')] != 0 && keys[kLeftShift] != 0, "while somebody drives, the game gets all keys");
+    keys.fill(0);
+    input.hideKeys(keys.data(), keys.size());
+    input.setFlying(true);
+    press();
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('W')] == 0 && keys[place('H')] == 0 && keys[kLeftShift] == 0, "the free camera keeps its own to itself");
+    check(keys[kArrowUp] != 0 && keys[place('C')] != 0, "... and the others still drive the car");
+    input.setFlying(false);
+    press();
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('W')] == 0, "a key that is still down at the end doesn't reach the car");
+    keys.fill(0);
+    input.hideKeys(keys.data(), keys.size());
+    press();
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('W')] != 0, "... until it has come up");
+
+    settings.free.keys = {keyCode("up"), keyCode("down"), keyCode("left"), keyCode("right"), keyCode("pageup"), keyCode("pagedown")};
+    input.setKeys(settings);
+    input.setFlying(true);
+    press();
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[kArrowUp] == 0 && keys[place('W')] != 0, "other keys can be chosen, the arrows, too");
+
+    bool all = true;
+    for (int code = 1; code < 256; ++code)
+        if (const std::string name = keyName(code); name != "?")
+            all = all && !name.empty() && (std::isupper(static_cast<unsigned char>(name[0])) != 0 || std::isdigit(static_cast<unsigned char>(name[0])) != 0);
+    check(all && keyName('W') == "W" && keyName(keyCode("shift")) == "Shift" && keyName(keyCode("F7")) == "F7" && keyName(keyCode("numpad3")) == "Num 3", "keys have names one can read");
+}
+
+/// The panel. With a folder it can be looked at there, too.
+void panel(const char* folder)
+{
+    using Mouse = Hint::Mouse;
+    const Hint hint{"Free camera",
+                    {{{{"W"}, {"A"}, {"S"}, {"D"}}, "fly"},
+                     {{{"E"}, {"Q"}}, "up, down"},
+                     {{{"Shift"}}, "faster"},
+                     {{{"Alt"}, {"", Mouse::Wheel}}, "fly speed: 8.0 m/s"},
+                     {{{"", Mouse::Right}}, "look around"},
+                     {{{"", Mouse::Right}, {"", Mouse::Wheel}}, "zoom"},
+                     {{{"H"}}, "HUD off, on"},
+                     {{{"C"}}, "back to the car"}}};
+    const auto began = std::chrono::steady_clock::now();
+    const Drawing drawing = draw(hint, 1), larger = draw(hint, 2);
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
+    check(drawing.width > 300 && drawing.width < 600 && drawing.height > 200 && drawing.height < 400, "the panel is as large as it should be");
+    check(std::abs(larger.width - 2 * drawing.width) < 40 && std::abs(larger.height - 2 * drawing.height) < 4, "... on every screen");
+    check(took < 400, "drawing it takes no time");
+    bool sound = drawing.pixels.size() == static_cast<std::size_t>(drawing.width) * drawing.height;
+    int bright = 0;
+    for (const std::uint32_t pixel : drawing.pixels) {
+        const std::uint32_t solid = pixel >> 24;
+        sound = sound && (pixel >> 16 & 255) <= solid && (pixel >> 8 & 255) <= solid && (pixel & 255) <= solid;
+        bright += (pixel >> 8 & 255) > 200;
+    }
+    check(sound && bright > 1500, "its colours are ready for Direct3D, and there are letters on it");
+    if (folder == nullptr)
+        return;
+    for (const Drawing* one : {&drawing, &larger}) {
+        // Raw pixels with a line in front that says how many.
+        std::ofstream file(std::filesystem::path(folder) / std::format("panel {}.raw", one->height), std::ios::binary);
+        file << one->width << " " << one->height << "\n";
+        file.write(reinterpret_cast<const char*>(one->pixels.data()), static_cast<std::streamsize>(one->pixels.size() * 4));
+    }
+}
+
+void olderFile()
+{
+    const std::string complete = "; Settings\n[Views]\nKey=C\n\n[Free]\n; It flies.\nKeys=W, S, A, D, E, Q\n; So fast.\nSpeed=8.0\n\n; About all cars.\n\n[Far]\nDistance=1.6\n\n; ---- The cars.\n";
+    const std::string old = "[views]\r\nKey=X\r\n\r\n[Far]\r\nDistance=2\r\n\r\n; ---- The cars.\r\n\r\n[Car 7]\r\nName=a\r\n";
+    const std::string now = withMissingSections(old, complete);
+    check(now == "[views]\r\nKey=X\r\n\r\n[Far]\r\nDistance=2\r\n\r\n[Free]\r\n; It flies.\r\nKeys=W, S, A, D, E, Q\r\n; So fast.\r\nSpeed=8.0\r\n\r\n; ---- The cars.\r\n\r\n[Car 7]\r\nName=a\r\n",
+          "a file from an older version gets what is new, and the rest of it stays");
+    check(withMissingSections(now, complete) == now, "... once");
+    check(withMissingSections("[Views]\nKey=X", complete) == "[Views]\nKey=X\n\n[Free]\n; It flies.\nKeys=W, S, A, D, E, Q\n; So fast.\nSpeed=8.0\n\n[Far]\nDistance=1.6\n\n", "a short one, too");
+    check(withMissingSections("[Free]\n[Views]\n[Far]\n[Car 1]\nFar=1 0\n", complete) == "[Free]\n[Views]\n[Far]\n[Car 1]\nFar=1 0\n", "what somebody has emptied stays empty");
+    const std::string wide("[\0V\0", 4);
+    check(withMissingSections(wide, complete) == wide, "a file with two bytes for each letter is left alone");
+}
+
 void files()
 {
     const std::filesystem::path plugin = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest.asi";
@@ -428,6 +631,14 @@ void files()
     check(settings.last == View::Far, "the last view is saved");
     file.create("[Views]\nKey=X\n");
     check(file.load().key != 'X', "settings that are there stay");
+    settings = file.load();
+    check(settings.free.keys == Settings{}.free.keys && settings.free.fast == 0x10 && near(settings.free.speed, 8) && settings.free.hint, "the free camera has its keys");
+    file.create("[Free]\nKeys=UP, DOWN, LEFT, RIGHT, PAGEUP, PAGEDOWN\nFast=ctrl\nSpeed=12.5\nHud=F6\nHint=0\n");
+    settings = file.load();
+    check(settings.free.keys == std::array{0x26, 0x28, 0x25, 0x27, 0x21, 0x22} && settings.free.fast == 0x11 && settings.free.hud == 0x75, "... or others");
+    check(near(settings.free.speed, 12.5f) && !settings.free.hint, "... and how fast it is");
+    file.saveSpeed(20.04f);
+    check(near(file.load().free.speed, 20), "how fast it was is saved");
     std::filesystem::remove(ini);
     settings = file.load();
     check(settings.key == 'C' && settings.order.size() == 4 && near(settings.far_.distance, 1.6f), "without the file everything has its default");
@@ -438,7 +649,7 @@ void files()
 
 } // namespace
 
-int main()
+int main(int count, char** words)
 {
     turns();
     order();
@@ -453,6 +664,12 @@ int main()
     driver();
     interior();
     bonnet();
+    freeOutside();
+    freeInCar();
+    freeZoom();
+    freeKeys();
+    panel(count > 1 ? words[1] : nullptr);
+    olderFile();
     files();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);
     return g_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

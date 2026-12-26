@@ -19,7 +19,7 @@ struct Pose {
 struct Car {
     Vec3 position;
     Axes axes;
-    float speed = 0; ///< metres per second
+    Vec3 velocity; ///< metres per second
     std::optional<Vec3> eyes; ///< where the driver's eyes are, seen from the car. Nothing: this car has no driver
 };
 

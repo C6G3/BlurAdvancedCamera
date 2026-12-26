@@ -54,6 +54,22 @@ int keyCode(std::string_view name)
     return found != std::end(kNamedKeys) ? found->code : 0;
 }
 
+std::string keyName(int code)
+{
+    if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9'))
+        return {static_cast<char>(code)};
+    if (code >= VK_F1 && code <= VK_F24)
+        return "F" + std::to_string(code - VK_F1 + 1);
+    if (code >= VK_NUMPAD0 && code <= VK_NUMPAD9)
+        return "Num " + std::to_string(code - VK_NUMPAD0);
+    const auto* found = std::ranges::find(kNamedKeys, code, &NamedKey::code);
+    if (found == std::end(kNamedKeys))
+        return "?";
+    std::string name(found->name);
+    std::ranges::transform(name.begin() + 1, name.end(), name.begin() + 1, [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
+}
+
 void Key::press(Time time)
 {
     if (m_down)

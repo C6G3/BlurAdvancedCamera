@@ -1,12 +1,15 @@
 #pragma once
 // Names of keys ("F5", "C", "NUMPAD3") with their Windows virtual key codes, and telling a short press from holding.
 
+#include <string>
 #include <string_view>
 
 namespace camera {
 
 /// 0 when there is no such key. Upper and lower case are the same.
 int keyCode(std::string_view name);
+/// The other way round, for people to read: "Shift".
+std::string keyName(int code);
 
 /// One key. When the game shows few pictures per second, a press begins and ends between two of them. So this goes by the
 /// times on the messages of Windows, not by how the key stands when somebody looks.

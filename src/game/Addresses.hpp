@@ -51,4 +51,36 @@ inline constexpr std::uintptr_t kFindCar = 0x004809E0;
 /// What Windows tells the game's window (window in ECX, handle, message, two numbers).
 inline constexpr std::uintptr_t kWindowMessage = 0x0084AE70;
 
+/// Reads the keyboard (keyboard in ECX), and where in there its IDirectInputDevice8 is.
+inline constexpr std::uintptr_t kPollKeyboard = 0x00845360;
+inline constexpr std::uintptr_t kDeviceInKeyboard = 0x444;
+
+/// The cameras once per picture, also while the race stands still: here the photo mode moves its own one (cameras in ECX).
+inline constexpr std::uintptr_t kEveryPicture = 0x0040A4D0;
+
+/// The photo mode begins, with a new camera that stands behind the car (cameras in ECX).
+inline constexpr std::uintptr_t kBeginPhotoMode = 0x0040A580;
+
+/// One step of the photo mode's camera (camera in ECX): what walls and cars leave of its movement, and how high above the ground it
+/// may be. They happen a few times per picture, and there stands how many.
+inline constexpr std::uintptr_t kPhotoWalls = 0x00410D40;
+inline constexpr std::uintptr_t kPhotoGround = 0x00410ED0;
+inline constexpr std::uintptr_t kPhotoSteps = 0x0111BB34;
+
+/// A switch of the makers (switch in ECX, on), and their one for all that is written and drawn on the picture: "UI.Render".
+inline constexpr std::uintptr_t kSetSwitch = 0x004F4720;
+inline constexpr std::uintptr_t kDisplaysOn = 0x01160F10;
+
+/// The screens: how many layers, and then the list of them. The first is the race's display or the menu, the second is for messages.
+inline constexpr std::uintptr_t kScreens = 0x010C34A8;
+
+/// Here stands the address of the object that knows whether the race stands still, and in there its number of reasons for that.
+inline constexpr std::uintptr_t kClock = 0x011AA04C;
+inline constexpr std::uintptr_t kPausesInClock = 0xB54;
+
+/// Here stands the address of the object that shows the pictures, null until the game has started. It keeps the game's
+/// IDirect3DDevice9.
+inline constexpr std::uintptr_t kDisplay = 0x01143798;
+inline constexpr std::uintptr_t kDeviceInDisplay = 0xC60;
+
 } // namespace blur::address

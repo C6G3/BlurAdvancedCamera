@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <string_view>
 
 namespace blur {
 
@@ -26,6 +28,19 @@ struct Camera {
     float lastFieldOfView;     // 8C
 };
 static_assert(offsetof(Camera, position) == 0x2C && offsetof(Camera, fieldOfView) == 0x58 && offsetof(Camera, lastFieldOfView) == 0x8C);
+
+/// The camera of the photo mode.
+struct PhotoCamera : Camera {
+    std::byte unknown90[0x48];
+    Vec3 velocity;            // D8  by the player's keys, metres per second
+    std::byte unknownE4[0x28];
+    std::uint32_t contacts;   // 10C how many things are in its way
+    std::byte unknown110[0x10];
+    Vec3 middle;              // 120 it may only go so far away from here
+    Vec3 drive;               // 12C the car's movement: the world is blurred as if the camera went along with it
+};
+static_assert(offsetof(PhotoCamera, velocity) == 0xD8 && offsetof(PhotoCamera, contacts) == 0x10C && offsetof(PhotoCamera, middle) == 0x120);
+static_assert(sizeof(PhotoCamera) == 0x138);
 
 /// A display of the power-ups in the picture, see kShowPowerUps.
 struct PowerUpDisplay {
@@ -62,12 +77,14 @@ struct Player {
 static_assert(sizeof(Player) == 0x1C);
 
 struct Cameras {
-    std::byte unknown00[0x1C];
+    std::byte unknown00[0x14];
+    PhotoCamera* photo; // 14  null while there is no photo mode
+    std::byte unknown18[4];
     Player* players; // 1C
     std::byte unknown20[4];
     int playerCount; // 24
 };
-static_assert(offsetof(Cameras, playerCount) == 0x24);
+static_assert(offsetof(Cameras, photo) == 0x14 && offsetof(Cameras, playerCount) == 0x24);
 
 /// A car on the track.
 struct Vehicle {
@@ -153,14 +170,15 @@ enum Part : unsigned {
     kBody = 4, ///< with the legs and the belts
 };
 
+inline constexpr std::uint32_t kDriverBones = 32; ///< every driver has the same: igm_driver_ml.skeleton
+
 /// Leaves parts of a driver out of this picture. The skin of a bone all goes to one point, and those points are inside of
 /// what is still there: in the collar, or where the arms begin. Without the body they are all on the line between these two,
 /// so that the skin in between has no area either.
 inline void hide(const Skin& skin, unsigned parts)
 {
-    // Every driver has the same 32 bones: igm_driver_ml.skeleton.
-    enum : std::uint32_t { kRoot = 0, kNeck = 12, kLeftShoulder, kRightShoulder, kSkull, kCrown, kLeftArm, kRightArm = 23, kRightLeg = 29, kBones = 32 };
-    if (skin.count != kBones || skin.bones == nullptr)
+    enum : std::uint32_t { kRoot = 0, kNeck = 12, kLeftShoulder, kRightShoulder, kSkull, kCrown, kLeftArm, kRightArm = 23, kRightLeg = 29 };
+    if (skin.count != kDriverBones || skin.bones == nullptr)
         return;
     const auto now = [&skin](std::uint32_t bone, const Vec3& asMade) {
         const Skin::Bone& moved = skin.bones[bone];
@@ -182,7 +200,7 @@ inline void hide(const Skin& skin, unsigned parts)
         shrink(kRoot, kLeftShoulder, collar);
         shrink(kLeftShoulder, kRightShoulder, left);
         shrink(kRightShoulder, kSkull, right);
-        shrink(kRightLeg, kBones, collar);
+        shrink(kRightLeg, kDriverBones, collar);
     }
 }
 
@@ -203,6 +221,48 @@ inline float freeWay(const Vehicle& vehicle, const Vec3& from, const Vec3& to)
     const Walls walls{.notThisBody = vehicle.body};
     using Function = float(__thiscall*)(const void*, const Vec3*, const Vec3*, float, Vec3*, int, const Walls*);
     return reinterpret_cast<Function>(address::kFreeWay)(vehicle.ray, &from, &to, kThickness, nullptr, 0, &walls);
+}
+
+/// One of the things the game shows on top of each other: the race's display, a menu, a message.
+struct Screen {
+    char file[0x204]; ///< its script: "Ingame\\HUD.lua"
+    int state;        // 204
+};
+static_assert(offsetof(Screen, state) == 0x204);
+enum ScreenState { kNoScreen = 0, kNoScreenYet = 1, kScreenOpens = 3, kScreenIsOpen = 4 }; ///< the others: it closes
+
+/// What is on the screen during a race.
+enum class Shown {
+    Race,      ///< its own display, and nothing in front of it
+    Break,     ///< a menu, a message or the photo mode
+    Something, ///< the race is over, or there is none
+};
+
+inline Shown whatIsShown()
+{
+    struct Screens {
+        int current;
+        const Screen* const* layers;
+    };
+    const auto* clock = *reinterpret_cast<const std::byte* const*>(address::kClock);
+    const Screen* const* layers = reinterpret_cast<const Screens*>(address::kScreens)->layers;
+    if (clock == nullptr || layers == nullptr || layers[0] == nullptr)
+        return Shown::Something;
+    if (*reinterpret_cast<const int*>(clock + address::kPausesInClock) > 0)
+        return Shown::Break;
+    constexpr std::string_view kInRace = "ingame\\", kRace = "ingame\\hud.lua";
+    if (_strnicmp(layers[0]->file, kInRace.data(), kInRace.size()) != 0)
+        return Shown::Something;
+    const bool isRace = _strnicmp(layers[0]->file, kRace.data(), kRace.size() + 1) == 0;
+    const bool isOpen = layers[0]->state == kScreenOpens || layers[0]->state == kScreenIsOpen;
+    const bool isMessage = layers[1] != nullptr && layers[1]->state != kNoScreen && layers[1]->state != kNoScreenYet;
+    return isRace && isOpen && !isMessage ? Shown::Race : Shown::Break;
+}
+
+/// Shows what the game writes and draws on the picture, menus as well, or leaves it out.
+inline void showDisplays(bool shown)
+{
+    reinterpret_cast<void(__thiscall*)(std::uintptr_t, bool)>(address::kSetSwitch)(address::kDisplaysOn, shown);
 }
 
 /// The answers to kViewOf and kSoundOfView for the camera on the bonnet.

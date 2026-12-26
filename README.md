@@ -1,6 +1,7 @@
 # BlurAdvancedCamera
 
-More views on your car in Blur (2010, PC), and looking around with the mouse. No file of the game is changed.
+More views on your car in Blur (2010, PC), looking around with the mouse, and a camera that flies. No file of the game is
+changed.
 
 ![From the driver's seat, around the car at speed, the game's own view, and close up](docs/views.jpg)
 
@@ -36,6 +37,33 @@ shown of him.
 The game's own button for the camera (V, or the one on your controller) goes back to the game's own camera. There it changes
 between the camera behind the car and the one on the bonnet, as always.
 
+## The free camera
+
+![It begins where you sit, and flies anywhere](docs/free%20camera.jpg)
+
+**Shift and C** together, and the camera flies, from the place you are looking from at that moment:
+
+| | |
+| --- | --- |
+| W, A, S, D | fly |
+| E, Q | up, down |
+| Shift | four times as fast |
+| Alt and the mouse wheel | how fast it flies |
+| right mouse button and the mouse | look around |
+| right mouse button and the wheel | zoom. A click with the wheel undoes it |
+| H | HUD off, on |
+| C | back to the car |
+
+The keys also stand on the screen for some seconds when it begins, but never while the HUD is off: so a picture has nothing on it
+but the game.
+
+Nothing is in its way, not even a wall. If it begins in the car, it goes along with the car, and you can look at everything in there;
+as soon as you fly out, it stays in the world and lets the car drive on. Your car doesn't get these keys meanwhile, but it still gets
+all the others, and those of a controller.
+
+**The photo mode** of the game, in its pause menu, begins where you are looking from as well: also from the driver's seat, and from
+anywhere the free camera has flown. There, too, the right mouse button looks around and the wheel zooms.
+
 ## Install
 
 1. Close Blur and unpack the zip into `[game folder]`, the folder where `Blur.exe` is. If Windows asks whether to replace
@@ -48,10 +76,9 @@ That's all. These are there now:
 | --- | --- |
 | `[game folder]\dinput8.dll` | the ASI loader, which loads plugins into the game |
 | `[game folder]\scripts\BlurAdvancedCamera.asi` | the plugin |
-| `[game folder]\scripts\BlurAdvancedCamera` | this text and the licences |
 | `[game folder]\scripts\BlurAdvancedCamera.ini` | your settings. The plugin writes this file when the game starts for the first time |
 
-An update goes the same way, and your settings stay.
+An update goes the same way, and your settings stay; the plugin only adds what is new.
 
 You need version 1.2 of Blur. To take the plugin out again, delete everything called `BlurAdvancedCamera` in
 `[game folder]\scripts`.
@@ -60,8 +87,8 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 
 Open `[game folder]\scripts\BlurAdvancedCamera.ini` with any text editor. Every line is explained in there: another key instead of
 C, the views and their order, which button of the mouse looks around and how fast, how far away the cameras are, how wide you
-see in the car, what you see of the driver, and whether the button on your controller steps through the new views, too. You can
-do that while the game runs: save the file, go back into the game, and it is done.
+see in the car, what you see of the driver, the keys of the free camera, and whether the button on your controller steps through the
+new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
 
 At its end the plugin writes the cars in which you have moved a camera, each with its name. Delete such a part, and the
 cameras of this car are back where they were. Delete the whole file, and at the next start everything is as it was at first.
@@ -78,8 +105,9 @@ Look into `[game folder]\scripts\BlurAdvancedCamera.log`. The plugin writes it a
 
 ## Thanks
 
-[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for Ultimate ASI Loader, the `dinput8.dll` in the zip, and
-[TsudaKageyu](https://github.com/TsudaKageyu/minhook) for MinHook.
+[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader) for Ultimate ASI Loader, the `dinput8.dll` in the zip
+([licence](third_party/ultimate-asi-loader/LICENSE.txt)), and [TsudaKageyu](https://github.com/TsudaKageyu/minhook) for MinHook
+([licence](third_party/minhook/LICENSE.txt)).
 
 Blur belongs to Activision. This project contains no files of the game. To build the plugin yourself, see
 [docs/BUILDING.md](docs/BUILDING.md).

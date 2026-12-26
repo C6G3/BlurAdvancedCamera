@@ -3,7 +3,9 @@
 #include "Keys.hpp"
 #include "Settings.hpp"
 #include "Views.hpp"
+#include "game/Cameras.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -248,6 +250,49 @@ void key()
     check(!key.take(7990).held, "a message may be a little ahead of the clock");
 }
 
+/// A driver who sits somewhere, with every bone turned a little, and what is left of him.
+void driver()
+{
+    using Bones = std::array<blur::Skin::Bone, 32>;
+    std::mt19937 numbers(3);
+    std::uniform_real_distribution<float> little(-0.3f, 0.3f);
+    Bones sitting;
+    for (blur::Skin::Bone& bone : sitting) {
+        const Axes axes = looking(kPi + little(numbers), little(numbers));
+        bone = {axes.right, axes.up, axes.forward, {0.4f + little(numbers) * 0.1f, -0.7f, little(numbers)}};
+    }
+    const auto left = [&sitting](unsigned parts) {
+        Bones bones = sitting;
+        blur::hide({32, 32, bones.data()}, parts);
+        return bones;
+    };
+    const auto isGone = [](const blur::Skin::Bone& bone) { return length(bone.right) + length(bone.up) + length(bone.forward) == 0; };
+    const auto isGoneIn = [&](const Bones& bones, std::initializer_list<int> gone) {
+        for (int i = 0; i < 32; ++i)
+            if (isGone(bones[i]) != (std::ranges::find(gone, i) != gone.end()))
+                return false;
+        return true;
+    };
+    const auto place = [](const blur::Skin::Bone& bone, const Vec3& made) { return bone.right * made.x + bone.up * made.y + bone.forward * made.z + bone.middle; };
+
+    check(isGoneIn(left(0), {}), "of the driver nothing is missing");
+    const Bones headless = left(blur::kHead);
+    check(isGoneIn(headless, {15, 16}) && near(headless[15].middle, place(sitting[12], {0, 1.433f, -0.052f})), "without his head, all of it is in his collar");
+    check(isGoneIn(left(blur::kArms), {17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28}), "his arms can be left out");
+    const Bones armsOnly = left(blur::kHead | blur::kBody);
+    check(isGoneIn(armsOnly, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 29, 30, 31}), "or everything but his arms");
+    const Vec3 one = armsOnly[13].middle, other = armsOnly[14].middle, line = normalized(other - one, {});
+    float away = 0;
+    for (const blur::Skin::Bone& bone : armsOnly)
+        if (isGone(bone))
+            away = std::max(away, length(cross(bone.middle - one, line)));
+    check(away < 1e-4f && length(other - one) > 0.2f, "... with all the rest on one line, so that nothing of it can be seen");
+
+    Bones others = sitting;
+    blur::hide({23, 23, others.data()}, blur::kHead | blur::kArms | blur::kBody);
+    check(isGoneIn(others, {}), "other figures stay whole");
+}
+
 void interior()
 {
     Settings settings;
@@ -372,6 +417,7 @@ int main()
     farAndClose();
     walls();
     key();
+    driver();
     interior();
     bonnet();
     files();

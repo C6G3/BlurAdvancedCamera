@@ -30,6 +30,9 @@ void(__fastcall* g_beginPhotoMode)(blur::Cameras*, void*) = nullptr;
 void(__fastcall* g_photoWalls)(blur::PhotoCamera*, void*) = nullptr;
 void(__fastcall* g_photoGround)(blur::PhotoCamera*, void*) = nullptr;
 void(__fastcall* g_pollKeyboard)(char*, void*) = nullptr;
+bool(__fastcall* g_tellCar)(const blur::Vehicle*, void*, const blur::Message*) = nullptr;
+void(__fastcall* g_lookAfterCar)(blur::Rescue*, void*) = nullptr;
+void(__fastcall* g_moveDrivers)(void*, void*, float) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on with its own cameras.
 template <class Callable>
@@ -82,6 +85,30 @@ void __fastcall onPhotoGround(blur::PhotoCamera* photo, void* unused)
 {
     if (g_game == nullptr || !g_game->isFree(*photo))
         g_photoGround(photo, unused);
+}
+
+bool __fastcall onTellCar(const blur::Vehicle* vehicle, void* unused, const blur::Message* message)
+{
+    blur::Controls told;
+    if (message->kind == blur::kPlayerSteers || message->kind == blur::kComputerSteers)
+        carefully("The steering", [&] { message = g_game->onTellCar(*vehicle, message, told); });
+    return g_tellCar(vehicle, unused, message);
+}
+
+void __fastcall onLookAfterCar(blur::Rescue* rescue, void* unused)
+{
+    bool waits = false;
+    carefully("The help for cars that are stuck", [&] { waits = g_game->isWaiting(rescue->car); });
+    if (waits)
+        blur::forgetTrouble(*rescue);
+    else
+        g_lookAfterCar(rescue, unused);
+}
+
+void __fastcall onMoveDrivers(void* drivers, void* unused, float seconds)
+{
+    carefully("The picture", [&] { g_game->onDrivers(); });
+    g_moveDrivers(drivers, unused, seconds);
 }
 
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
@@ -159,8 +186,7 @@ int __fastcall onSoundOfView(blur::Feed* feed, void* unused)
     return g_game != nullptr && g_game->isInside() ? blur::kSoundOnBonnet : g_soundOfView(feed, unused);
 }
 
-/// The player sits where the driver's head is, and would see it from the inside now and then: the driver leans, looks around
-/// and is thrown about. So the settings can leave out the head, and other parts of him.
+/// The skins of all figures. Some of them have to do something else than the game thinks, or are only partly there: see Figures.
 bool __fastcall onMoveSkin(void* work, void* unused, void* steps, void* pose, void* skeleton, const blur::Skin* skin)
 {
     const bool result = g_moveSkin(work, unused, steps, pose, skeleton, skin);
@@ -198,6 +224,9 @@ void start()
         && camera::hook(blur::address::kPhotoWalls, &onPhotoWalls, g_photoWalls)
         && camera::hook(blur::address::kPhotoGround, &onPhotoGround, g_photoGround)
         && camera::hook(blur::address::kBeginPhotoMode, &onBeginPhotoMode, g_beginPhotoMode)
+        && camera::hook(blur::address::kTellCar, &onTellCar, g_tellCar)
+        && camera::hook(blur::address::kLookAfterCar, &onLookAfterCar, g_lookAfterCar)
+        && camera::hook(blur::address::kMoveDrivers, &onMoveDrivers, g_moveDrivers)
         && camera::hook(blur::address::kEveryPicture, &onEveryPicture, g_everyPicture)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");

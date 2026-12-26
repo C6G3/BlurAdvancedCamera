@@ -1,5 +1,7 @@
 # Everything but the plugin's start, so that the tests can use it too.
 add_library(advanced_camera STATIC
+    Body.cpp
+    Figures.cpp
     FreeCamera.cpp
     Game.cpp
     GameCheck.cpp
@@ -10,7 +12,9 @@ add_library(advanced_camera STATIC
     Log.cpp
     Painter.cpp
     Settings.cpp
-    Views.cpp)
+    Trip.cpp
+    Views.cpp
+    Walker.cpp)
 target_link_libraries(advanced_camera PUBLIC project_options minhook gdi32 user32)
 
 add_library(BlurAdvancedCamera MODULE Plugin.cpp plugin.rc)

@@ -1,6 +1,7 @@
 #include "Input.hpp"
 
 #include <algorithm>
+#include <initializer_list>
 #include <iterator>
 #include <utility>
 
@@ -62,11 +63,20 @@ void Input::setKeys(const Settings& settings)
     if (settings.mouse.button != m_settings.mouse.button)
         m_holds = false;
     m_settings = settings;
-    m_flying.reset();
-    for (const int code : settings.free.keys)
-        addNumbers(code, m_flying);
-    addNumbers(settings.free.fast, m_flying);
-    addNumbers(settings.free.hud, m_flying);
+    const auto numbersOf = [](const auto& keys, std::initializer_list<int> more) {
+        std::bitset<256> numbers;
+        for (const int code : keys)
+            addNumbers(code, numbers);
+        for (const int code : more)
+            addNumbers(code, numbers);
+        return numbers;
+    };
+    const Settings::Foot& foot = settings.foot;
+    const auto keptFor = [this](For who) -> std::bitset<256>& { return m_kept[static_cast<std::size_t>(who)]; };
+    keptFor(For::Car) = numbersOf(std::array<int, 0>{}, {foot.key});
+    keptFor(For::Passenger) = numbersOf(std::array<int, 0>{}, {foot.key, foot.chauffeur});
+    keptFor(For::FreeCamera) = numbersOf(settings.free.keys, {settings.free.fast, settings.free.hud, foot.key});
+    keptFor(For::Foot) = numbersOf(foot.keys, {foot.key, foot.sprints, foot.crouches, foot.jumps});
 }
 
 void Input::hear(UINT message, WPARAM wParam, LPARAM lParam)
@@ -117,8 +127,13 @@ void Input::hearKey(int code, bool isDown, bool isRepeated, Key::Time time)
         else
             m_key.press(time);
     }
-    else if (code == m_settings.free.hud && isDown)
-        ++m_display;
+    else if (isDown) {
+        if (code == m_settings.foot.key)
+            ++(wasDown(VK_MENU) ? m_ridesAlong : wasDown(VK_SHIFT) ? m_seats : m_gets);
+        m_chauffeurs += code == m_settings.foot.chauffeur ? 1 : 0;
+        m_display += code == m_settings.free.hud ? 1 : 0;
+        m_jumps += code == m_settings.foot.jumps ? 1 : 0;
+    }
 }
 
 void Input::hearMouse(const RAWMOUSE& mouse, Key::Time time)
@@ -134,7 +149,7 @@ void Input::hearMouse(const RAWMOUSE& mouse, Key::Time time)
 
     const auto [down, up] = changeOf(m_settings.mouse.button, mouse);
     m_holds = m_holds || down;
-    if (m_holds || m_settings.mouse.button == 0) {
+    if (m_holds || m_settings.mouse.button == 0 || (m_for == For::Foot && m_settings.foot.mouseAlone)) {
         m_right += right;
         m_ahead += ahead;
     }
@@ -167,19 +182,31 @@ Input::News Input::take()
     news.middleClick = std::exchange(m_middleClick, false);
     news.key = m_key.take(GetTickCount());
 
-    const auto way = [this](Way one, Way other) { return (isDown(m_settings.free.keys[one]) ? 1.0f : 0.0f) - (isDown(m_settings.free.keys[other]) ? 1.0f : 0.0f); };
+    const auto way = [this](const auto& keys, Way one, Way other) { return (isDown(keys[one]) ? 1.0f : 0.0f) - (isDown(keys[other]) ? 1.0f : 0.0f); };
+    const auto& fly = m_settings.free.keys;
     news.free = std::exchange(m_free, 0);
-    news.way = {way(kToRight, kToLeft), way(kUpwards, kDownwards), way(kAhead, kBack)};
+    news.way = {way(fly, kToRight, kToLeft), way(fly, kUpwards, kDownwards), way(fly, kAhead, kBack)};
     news.fast = isDown(m_settings.free.fast);
     news.display = std::exchange(m_display, 0);
     news.speed = static_cast<float>(std::exchange(m_speed, 0)) / WHEEL_DELTA;
+
+    const Settings::Foot& keys = m_settings.foot;
+    news.foot = {.gets = std::exchange(m_gets, 0),
+                 .ridesAlong = std::exchange(m_ridesAlong, 0),
+                 .seats = std::exchange(m_seats, 0),
+                 .chauffeurs = std::exchange(m_chauffeurs, 0),
+                 .right = way(keys.keys, kToRight, kToLeft),
+                 .ahead = way(keys.keys, kAhead, kBack),
+                 .sprints = isDown(keys.sprints),
+                 .crouches = isDown(keys.crouches),
+                 .jumps = std::exchange(m_jumps, 0)};
     return news;
 }
 
-void Input::setFlying(bool flies)
+void Input::setKeysFor(For who)
 {
     const std::lock_guard lock(m_mutex);
-    m_flies = flies;
+    m_for = who;
 }
 
 void Input::hideKeys(unsigned char* keys, std::size_t count)
@@ -188,7 +215,7 @@ void Input::hideKeys(unsigned char* keys, std::size_t count)
     const std::lock_guard lock(m_mutex);
     for (std::size_t i = 0; i < std::min(count, m_hidden.size()); ++i) {
         const bool isDown = (keys[i] & kDown) != 0;
-        m_hidden.set(i, isDown && ((m_flies && m_flying.test(i)) || m_hidden.test(i)));
+        m_hidden.set(i, isDown && (m_kept[static_cast<std::size_t>(m_for)].test(i) || m_hidden.test(i)));
         if (m_hidden.test(i))
             keys[i] = 0;
     }

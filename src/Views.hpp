@@ -20,7 +20,8 @@ struct Car {
     Vec3 position;
     Axes axes;
     Vec3 velocity; ///< metres per second
-    std::optional<Vec3> eyes; ///< where the driver's eyes are, seen from the car. Nothing: this car has no driver
+    std::optional<Vec3> eyes; ///< where the driver's eyes are, seen from the car, or the passenger's. Nothing: this car has no driver
+    bool isMirrored = false;  ///< the player sits on the other side than its driver
 };
 
 /// One picture, as the game would show it.

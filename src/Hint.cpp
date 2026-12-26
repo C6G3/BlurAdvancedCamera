@@ -233,7 +233,7 @@ Drawing draw(const Hint& hint, float scale)
     };
     const float between = kBetweenKeys * scale;
     std::vector<Line> lines;
-    float symbols = 0, texts = 0;
+    float symbols = 0, texts = 0, alone = 0;
     for (const Hint::Row& row : hint.rows) {
         Line line{{}, Letters(row.text, L"Arial", FW_BOLD, 17.5f * scale)};
         for (const Hint::Press& press : row.presses) {
@@ -241,13 +241,14 @@ Drawing draw(const Hint& hint, float scale)
             line.wide += line.symbols.back().width() + (line.symbols.size() > 1 ? between : 0);
         }
         symbols = std::max(symbols, line.wide);
-        texts = std::max(texts, line.text.width());
+        float& widest = line.symbols.empty() ? alone : texts;
+        widest = std::max(widest, line.text.width());
         lines.push_back(std::move(line));
     }
     const Letters title(hint.title, L"Arial Black", FW_HEAVY, 19 * scale);
 
     const float left = kPadding * scale, textLeft = left + symbols + kBetweenColumns * scale;
-    const float titleHigh = kTitleHigh * scale, wide = std::max(textLeft + texts, left + title.width()) + kFading * scale;
+    const float titleHigh = kTitleHigh * scale, wide = std::max({textLeft + texts, left + alone, left + title.width()}) + kFading * scale;
     const Box all{0, 0, std::ceil(wide), std::ceil(titleHigh + (static_cast<float>(lines.size()) * kRowHigh + 2 * kEnd) * scale)};
     Canvas canvas(all.right, all.bottom);
     // As the box with the position: it has round corners on the left, and to the right it fades out.
@@ -265,7 +266,7 @@ Drawing draw(const Hint& hint, float scale)
             symbol.draw(canvas, x, middle);
             x += symbol.width() + between;
         }
-        line.text.draw(canvas, textLeft, middle, kWhite);
+        line.text.draw(canvas, line.symbols.empty() ? left : textLeft, middle, kWhite); // without a key it begins where the keys do
         middle += kRowHigh * scale;
     }
     return canvas.finished();

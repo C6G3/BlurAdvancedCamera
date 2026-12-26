@@ -44,6 +44,29 @@ inline constexpr std::uintptr_t kSoundOfView = 0x004127E0;
 inline constexpr std::uintptr_t kMoveSkin = 0x00833050;
 inline constexpr std::uintptr_t kDrivers = 0x01132CD4;
 
+/// The cameras of a feed go to its car at once, instead of flying there (feed in ECX).
+inline constexpr std::uintptr_t kResetFeed = 0x00412940;
+
+/// A car is told something (car in ECX, message). It says whether it understood that. Every car gets its throttle, brake and steering
+/// like this, from the player or from the computer.
+inline constexpr std::uintptr_t kTellCar = 0x0045C360;
+
+/// Looks once per picture whether a car is stuck or lies on its roof (its Rescue in ECX), and then puts it back on the track, already
+/// rolling. The makers call it the hand of God.
+inline constexpr std::uintptr_t kLookAfterCar = 0x004419B0;
+
+/// Tells it all who want to hear it (post office in ECX, message, -1).
+inline constexpr std::uintptr_t kTellAll = 0x00523BB0;
+
+/// Moves the figures of all drivers for the next picture (drivers in ECX, seconds): after the cars have moved, and before the cameras do.
+inline constexpr std::uintptr_t kMoveDrivers = 0x00492FC0;
+
+/// Something is drawn in these pictures, too (Drawable in ECX, see Drawable::pictures).
+inline constexpr std::uintptr_t kShowInPictures = 0x00841BF0;
+
+/// The cameras of the race: what kShowCameras gets in ECX.
+inline constexpr std::uintptr_t kCamerasOfRace = 0x0040AAD0;
+
 /// The list of all cars, and a function that finds one by its number (list in ECX), or null.
 inline constexpr std::uintptr_t kCarList = 0x01222130;
 inline constexpr std::uintptr_t kFindCar = 0x004809E0;

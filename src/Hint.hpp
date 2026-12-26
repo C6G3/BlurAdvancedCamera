@@ -19,7 +19,7 @@ struct Hint {
         friend bool operator==(const Press&, const Press&) = default;
     };
     struct Row {
-        std::vector<Press> presses;
+        std::vector<Press> presses; ///< none: only a sentence
         std::string text;
 
         friend bool operator==(const Row&, const Row&) = default;

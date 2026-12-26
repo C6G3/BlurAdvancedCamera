@@ -72,7 +72,9 @@ static_assert(offsetof(Feed, shown) == 0x30 && offsetof(Feed, view) == 0x4C && o
 struct Player {
     std::byte unknown00[8];
     Feed* feed; // 08
-    std::byte unknown0C[0x10];
+    Feed* otherFeed; // 0C  for the mirror, maybe null
+    std::uint32_t vehicle; // 10  the number of the car his cameras follow
+    std::byte unknown14[8];
 };
 static_assert(sizeof(Player) == 0x1C);
 
@@ -86,6 +88,13 @@ struct Cameras {
 };
 static_assert(offsetof(Cameras, photo) == 0x14 && offsetof(Cameras, playerCount) == 0x24);
 
+/// How a car moves.
+struct Physics {
+    std::byte unknown00[0xC];
+    int driver; // 0C  who drives it: Drives
+};
+enum Drives { kPlayer = 0, kComputer = 1, kOtherPc = 2 };
+
 /// A car on the track.
 struct Vehicle {
     std::byte unknown000[0x10C];
@@ -93,10 +102,11 @@ struct Vehicle {
     Vec3 position;           // 130
     std::byte unknown13C[0xEC];
     const std::byte* motion; // 228  how it moves
-    std::byte unknown22C[0x10];
+    std::byte unknown22C[0xC];
+    const Physics* physics;  // 238
     const void* ray;         // 23C  looks for walls
     std::byte unknown240[0x84];
-    std::uint32_t driver;    // 2C4  his place in the list of drivers
+    std::uint32_t driver;    // 2C4  its place among the cars of the race, and its driver's in the list of drivers
     std::uint32_t body;      // 2C8  the number its parts have for bumping into things
     std::byte unknown2CC[4];
     std::uint32_t number;    // 2D0  which car it is
@@ -118,11 +128,38 @@ struct Skin {
     Bone* bones;
 };
 
-struct Driver {
-    std::byte unknown000[0xD34];
-    std::byte* figure; // D34
+/// A car as it is drawn: what a driver's figure needs of it.
+struct Drawn {
+    Vec3 right, up, forward; // 00
+    Vec3 position;           // 24
+    std::byte unknown30[0x18];
+    Vec3 velocity;           // 48
+    Vec3 acceleration;       // 54
+    std::byte unknown60[0xA0];
 };
-static_assert(offsetof(Driver, figure) == 0xD34);
+static_assert(sizeof(Drawn) == 0x100 && offsetof(Drawn, velocity) == 0x48);
+
+/// How something is drawn.
+struct Drawable {
+    std::byte unknown00[0x48];
+    std::uint32_t pictures; // 48  in which: 0xF0 are those of the four players. Its meshes have the same number, so it isn't enough to change it here
+};
+static_assert(offsetof(Drawable, pictures) == 0x48);
+
+/// All players see it, whatever has hidden it.
+inline void show(Drawable& drawable) { reinterpret_cast<void(__thiscall*)(Drawable*, std::uint32_t)>(address::kShowInPictures)(&drawable, 0xF0); }
+
+struct Driver {
+    std::byte unknown000[0xCF0];
+    Drawable* drawable; // CF0  the game takes him out of the pictures while his car is see-through
+    std::byte unknownCF4[0x30];
+    Vec3 seat;         // D24  where his figure is in the car
+    std::byte unknownD30[4];
+    std::byte* figure; // D34
+    const Drawn* car;  // D38  the one he sits in. The game says so for every movement of it
+    bool mayRest;      // D3C  he only moves in front of the camera, and not farther away than 10 m. False: always, but the game sets it again
+};
+static_assert(offsetof(Driver, drawable) == 0xCF0 && offsetof(Driver, seat) == 0xD24 && offsetof(Driver, figure) == 0xD34 && offsetof(Driver, mayRest) == 0xD3C);
 inline constexpr std::size_t kSkinInFigure = 0x80;
 
 struct Drivers {
@@ -145,22 +182,118 @@ struct CarRecord {
 };
 static_assert(offsetof(CarRecord, driver) == 0x1B0 && offsetof(CarRecord, rightHandDrive) == 0x1D8 && offsetof(CarRecord, picture) == 0x278);
 
-inline const Vehicle* vehicleOf(const Feed& feed)
-{
-    return reinterpret_cast<const Vehicle*(__cdecl*)(const std::uint32_t*)>(address::kVehicle)(&feed.vehicle);
-}
+/// The car behind a number, or null when it is gone.
+inline const Vehicle* vehicleOf(std::uint32_t number) { return reinterpret_cast<const Vehicle*(__cdecl*)(const std::uint32_t*)>(address::kVehicle)(&number); }
+inline const Vehicle* vehicleOf(const Feed& feed) { return vehicleOf(feed.vehicle); }
 
 inline const CarRecord* recordOf(std::uint32_t number)
 {
     return reinterpret_cast<const CarRecord*(__thiscall*)(std::uintptr_t, std::uint32_t)>(address::kFindCar)(address::kCarList, number);
 }
 
-/// The skin of a car's driver, or null.
-inline const Skin* driverOf(const Vehicle& vehicle)
+/// A driver by his place in the list, or null.
+inline Driver* driverAt(std::uint32_t place)
 {
     const auto* drivers = *reinterpret_cast<const Drivers* const*>(address::kDrivers);
-    const Driver* driver = drivers != nullptr && vehicle.driver < drivers->count ? drivers->list[vehicle.driver] : nullptr;
-    return driver != nullptr && driver->figure != nullptr ? reinterpret_cast<const Skin*>(driver->figure + kSkinInFigure) : nullptr;
+    return drivers != nullptr && place < drivers->count ? drivers->list[place] : nullptr;
+}
+
+/// His skin, or null.
+inline const Skin* skinOf(const Driver& driver) { return driver.figure != nullptr ? reinterpret_cast<const Skin*>(driver.figure + kSkinInFigure) : nullptr; }
+
+/// The cars of a race.
+struct Race {
+    struct Entry {
+        std::uint32_t vehicle; ///< its number, see kVehicle
+        std::byte unknown04[12];
+    };
+    struct Seat {
+        std::int8_t car, controller;
+    };
+
+    std::byte unknown000[0x64];
+    Entry cars[19];     // 064  there can be one more
+    std::byte unknown194[0xC];
+    int count;          // 1A0
+    std::byte unknown1A4[0x148];
+    Seat players[4];    // 2EC  which car each player on this PC has
+    int playerCount;    // 2F4
+};
+static_assert(offsetof(Race, count) == 0x1A0 && offsetof(Race, players) == 0x2EC && offsetof(Race, playerCount) == 0x2F4);
+inline constexpr std::uintptr_t kSceneInClock = 0xC90, kWorldInScene = 0x30, kRaceInWorld = 0xA10, kPostInWorld = 0x9FC;
+
+/// The world of a race, or null.
+inline const std::byte* world()
+{
+    const auto next = [](const std::byte* from, std::uintptr_t offset) { return from != nullptr ? *reinterpret_cast<const std::byte* const*>(from + offset) : nullptr; };
+    return next(next(*reinterpret_cast<const std::byte* const*>(address::kClock), kSceneInClock), kWorldInScene);
+}
+
+inline const Race* race()
+{
+    const std::byte* all = world();
+    return all != nullptr ? *reinterpret_cast<const Race* const*>(all + kRaceInWorld) : nullptr;
+}
+
+/// What cars are told.
+struct Message {
+    std::uint32_t kind, size;
+};
+enum MessageKind : std::uint32_t { kPlayerSteers = 0x01992002, kComputerSteers = 0x01992003, kComputerBegins = 0x01992009, kComputerEnds = 0x0199200A };
+
+/// kPlayerSteers and kComputerSteers.
+struct Controls : Message {
+    float throttle, brake; // 08  0 to 1
+    float steering;        // 10  -1 to 1, to the right
+    float lean;            // 14
+    bool handbrake;        // 18
+    std::byte unknown19[7];
+    Vec3 push, turn;       // 20  how the computer's cars are helped along
+};
+static_assert(sizeof(Controls) == 0x38 && offsetof(Controls, handbrake) == 0x18 && offsetof(Controls, push) == 0x20);
+
+/// Looks after a car, see kLookAfterCar.
+struct Rescue {
+    std::byte unknown00[0x2C];
+    std::uint32_t car; // 2C  Vehicle::driver
+};
+static_assert(offsetof(Rescue, car) == 0x2C);
+
+/// All that it has counted so far begins at 0 again, as after a rescue.
+inline void forgetTrouble(Rescue& rescue)
+{
+    auto* all = reinterpret_cast<std::byte*>(&rescue);
+    for (const std::size_t seconds : {0x44, 0x48, 0x50, 0x78, 0x7C, 0x88, 0x8C, 0x94, 0xBC, 0xC0})
+        *reinterpret_cast<float*>(all + seconds) = 0;
+    for (const std::size_t flag : {0x55, 0x5C, 0x80})
+        all[flag] = std::byte{0};
+}
+
+/// Hands the player's own car to a computer driver, or back to the player.
+inline void letComputerDrive(const Vehicle& vehicle, bool drives)
+{
+    const std::byte* post = world();
+    for (const std::uintptr_t offset : {kPostInWorld, std::uintptr_t{0x5C}, std::uintptr_t{0x20}})
+        post = post != nullptr ? *reinterpret_cast<const std::byte* const*>(post + offset) : nullptr;
+    if (post == nullptr)
+        return;
+    struct {
+        Message message;
+        std::uint8_t car;
+    } const says{{drives ? kComputerBegins : kComputerEnds, 0xC}, static_cast<std::uint8_t>(vehicle.driver)};
+    reinterpret_cast<void(__thiscall*)(const void*, const void*, int)>(address::kTellAll)(post, &says, -1);
+}
+
+inline Cameras* camerasOfRace() { return reinterpret_cast<Cameras*(__cdecl*)()>(address::kCamerasOfRace)(); }
+
+/// The first player's cameras follow this car from now on.
+inline void follow(Cameras& cameras, std::uint32_t vehicle)
+{
+    Player& player = cameras.players[0];
+    player.vehicle = vehicle;
+    for (Feed* feed : {player.feed, player.otherFeed})
+        if (feed != nullptr)
+            reinterpret_cast<void(__thiscall*)(Feed*)>(address::kResetFeed)(feed);
 }
 
 /// What is left out of a figure, in any combination.
@@ -204,23 +337,47 @@ inline void hide(const Skin& skin, unsigned parts)
     }
 }
 
+/// What counts for a ray. Everything in the world says what it bumps into, and of what kind it is.
+struct Walls {
+    std::uint32_t unknown00 = 0xFFFFFFFF;
+    std::uint32_t as = kCamera; ///< what bumps into one of these: Bumps
+    std::uint32_t notThisBody;
+    std::uint32_t unknown0C = 0, unknown10 = 0, unknown14 = 0xFFFFFFFF;
+    std::uint32_t kinds = 0xFFFFFFE1; ///< 2 are cars, 4 crates, fences and other things that give way
+    bool theOpposite = false;
+
+    enum Bumps : std::uint32_t { kCar = 1, kCamera = 0x40 };
+};
+inline float askRay(const void* ray, const Vec3* from, const Vec3* to, float thickness, Vec3* normal, const Walls* walls)
+{
+    using Function = float(__thiscall*)(const void*, const Vec3*, const Vec3*, float, Vec3*, int, const Walls*);
+    constexpr int kEverything = 0; // 1: only the track itself, without all that stands on it
+    return reinterpret_cast<Function>(address::kFreeWay)(ray, from, to, thickness, normal, kEverything, walls);
+}
+
 /// How much of the way from one point to another is free for a camera of this car, 0 to 1. Cars don't count, and neither
 /// does what lies around loose: the game's own camera behind the car asks with the same numbers.
 inline float freeWay(const Vehicle& vehicle, const Vec3& from, const Vec3& to)
 {
-    struct Walls {
-        std::uint32_t unknown00 = 0xFFFFFFFF, unknown04 = 0x40;
-        std::uint32_t notThisBody;
-        std::uint32_t unknown0C = 0, unknown10 = 0, unknown14 = 0xFFFFFFFF;
-        std::uint32_t kinds = 0xFFFFFFE1;
-        bool theOpposite = false;
-    };
     constexpr float kThickness = 0.35f; // metres: so far the camera keeps from them
-    if (vehicle.ray == nullptr)
-        return 1;
     const Walls walls{.notThisBody = vehicle.body};
-    using Function = float(__thiscall*)(const void*, const Vec3*, const Vec3*, float, Vec3*, int, const Walls*);
-    return reinterpret_cast<Function>(address::kFreeWay)(vehicle.ray, &from, &to, kThickness, nullptr, 0, &walls);
+    return vehicle.ray != nullptr ? askRay(vehicle.ray, &from, &to, kThickness, nullptr, &walls) : 1.0f;
+}
+
+/// The same for somebody on foot: all that a car would bump into is in his way, the cars as well, but not the one with the body `except`.
+/// `normal` is where the surface points that is there.
+inline float freeForBody(const Vehicle& vehicle, const Vec3& from, const Vec3& to, Vec3& normal, std::uint32_t except = 0)
+{
+    const Walls all{.as = Walls::kCar | Walls::kCamera, .notThisBody = except, .kinds = 0xFFFFFFF7};
+    return vehicle.ray != nullptr ? askRay(vehicle.ray, &from, &to, 0, &normal, &all) : 1.0f;
+}
+
+/// ... and for the camera behind him. It sees over cars that drive by.
+inline float freeBehindBody(const Vehicle& vehicle, const Vec3& from, const Vec3& to, bool carsCount)
+{
+    constexpr float kThickness = 0.2f; // less than he keeps from a wall himself
+    const Walls all{.as = Walls::kCar | Walls::kCamera, .notThisBody = 0, .kinds = carsCount ? 0xFFFFFFF7 : 0xFFFFFFF5};
+    return vehicle.ray != nullptr ? askRay(vehicle.ray, &from, &to, kThickness, nullptr, &all) : 1.0f;
 }
 
 /// One of the things the game shows on top of each other: the race's display, a menu, a message.

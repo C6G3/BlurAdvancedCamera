@@ -62,9 +62,21 @@ struct Settings {
         std::array<int, kWays> keys{'W', 'S', 'A', 'D', 'E', 'Q'}; ///< by Way
         int fast = 0x10;   ///< Shift
         int hud = 'H';     ///< hides what the game writes on the picture
-        float speed = 8;   ///< metres per second
+        float speed = 0.9f; ///< metres per second
         bool hint = true;  ///< says at the beginning which keys there are
     } free;
+
+    /// Outside of the car. Its keys are virtual key codes of Windows.
+    struct Foot {
+        int key = 'F';                                 ///< gets out and in. With Alt as a passenger, with Shift to another seat
+        int chauffeur = 'G';                           ///< a computer drives his own car, or no longer, while he rides along
+        std::array<int, 4> keys{'W', 'S', 'A', 'D'};   ///< ahead, back, left, right: the first four of Way
+        int sprints = 0x10, crouches = 0x11, jumps = 0x20; ///< Shift, Ctrl, Space
+        float walk = 2.0f, sprint = 6.5f, crouch = 1.2f; ///< metres per second
+        bool mouseAlone = false; ///< the mouse looks around without its button there
+        bool carsStop = true;    ///< the computer's, for somebody in their way
+        bool hint = true;
+    } foot;
 
     bool trace = false; ///< write once a second to the log where everything is
 };

@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace camera {
@@ -254,26 +255,42 @@ Settings SettingsFile::load() const
     settings.interior.showsArms = yes(L"Interior", L"Arms", settings.interior.showsArms);
     settings.interior.showsBody = yes(L"Interior", L"Body", settings.interior.showsBody);
 
-    const auto keyIn = [&text](const wchar_t* key, int usual) {
-        const std::vector<std::string> name = wordsOf(text(L"Free", key));
+    const auto keyIn = [&text](const wchar_t* section, const wchar_t* key, int usual) {
+        const std::vector<std::string> name = wordsOf(text(section, key));
         const int code = name.empty() ? usual : keyCode(name.front());
         if (code == 0)
-            warning("[Free] {}={} is no key the plugin knows; {} it is", std::filesystem::path(key).string(), name.front(), keyName(usual));
+            warning("[{}] {}={} is no key the plugin knows; {} it is", std::filesystem::path(section).string(), std::filesystem::path(key).string(), name.front(), keyName(usual));
         return code != 0 ? code : usual;
     };
-    if (const std::vector<std::string> names = wordsOf(text(L"Free", L"Keys")); !names.empty()) {
-        std::array<int, kWays> keys{};
-        for (std::size_t i = 0; i < std::min(names.size(), keys.size()); ++i)
-            keys[i] = keyCode(names[i]);
-        if (names.size() == keys.size() && std::ranges::find(keys, 0) == keys.end())
-            settings.free.keys = keys;
+    const auto keysIn = [&text](const wchar_t* section, auto& keys, std::string_view what) {
+        const std::vector<std::string> names = wordsOf(text(section, L"Keys"));
+        if (names.empty())
+            return;
+        std::remove_reference_t<decltype(keys)> given{};
+        for (std::size_t i = 0; i < std::min(names.size(), given.size()); ++i)
+            given[i] = keyCode(names[i]);
+        if (names.size() == given.size() && std::ranges::find(given, 0) == given.end())
+            keys = given;
         else
-            warning("[Free] Keys has to be six keys: ahead, back, left, right, up, down. W, S, A, D, E, Q it is");
-    }
-    settings.free.fast = keyIn(L"Fast", settings.free.fast);
-    settings.free.hud = keyIn(L"Hud", settings.free.hud);
+            warning("[{}] Keys has to be {} keys: {}. The usual ones it is", std::filesystem::path(section).string(), given.size(), what);
+    };
+    keysIn(L"Free", settings.free.keys, "ahead, back, left, right, up, down");
+    settings.free.fast = keyIn(L"Free", L"Fast", settings.free.fast);
+    settings.free.hud = keyIn(L"Free", L"Hud", settings.free.hud);
     settings.free.speed = number(L"Free", L"Speed", settings.free.speed, kSlowest, kFastest);
     settings.free.hint = yes(L"Free", L"Hint", settings.free.hint);
+
+    settings.foot.key = keyIn(L"OnFoot", L"Key", settings.foot.key);
+    settings.foot.chauffeur = keyIn(L"OnFoot", L"Chauffeur", settings.foot.chauffeur);
+    keysIn(L"OnFoot", settings.foot.keys, "ahead, back, left, right");
+    settings.foot.sprints = keyIn(L"OnFoot", L"Sprint", settings.foot.sprints);
+    settings.foot.crouches = keyIn(L"OnFoot", L"Crouch", settings.foot.crouches);
+    settings.foot.jumps = keyIn(L"OnFoot", L"Jump", settings.foot.jumps);
+    settings.foot.walk = number(L"OnFoot", L"WalkSpeed", settings.foot.walk, 0.3f, 5);
+    settings.foot.sprint = number(L"OnFoot", L"SprintSpeed", settings.foot.sprint, 0.5f, 12);
+    settings.foot.mouseAlone = yes(L"OnFoot", L"MouseAlone", settings.foot.mouseAlone);
+    settings.foot.carsStop = yes(L"OnFoot", L"CarsStop", settings.foot.carsStop);
+    settings.foot.hint = yes(L"OnFoot", L"Hint", settings.foot.hint);
 
     settings.trace = yes(L"Views", L"Trace", settings.trace);
     return settings;

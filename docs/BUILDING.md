@@ -34,6 +34,19 @@ that camera's place. Everything the game does with a camera afterwards works on:
 - **The photo mode** has a flying camera of its own, which the game always puts behind the car and keeps out of walls, within a circle
   and below a height. The plugin puts it where the last picture was taken from. When that was in the car, or the free camera, it also
   does its steps, and then none of these limits count.
+- **On foot** the player moves by himself: a few rays per picture feel for the ground, for walls and for cars, the rest is worked out in
+  `src/Walker`. That happens after the cars have moved and before the game moves its drivers and cameras, so that his body and the camera
+  belong to the same moment; otherwise he trembles while he runs.
+- **His body** is the figure of his driver. For every picture it is put where he stands, and its skin gets a posture out of `src/Body`,
+  which works out how he walks, runs, crouches, jumps, falls and sits. A posture says how each bone is turned; so any other movement is
+  just one more function there, and `mix()` leads from one to the other. The game moves a driver only near the camera, and takes him out
+  of the picture while his car is see-through; `src/Figures` undoes both.
+- **Whoever sits on another seat** gets the posture of the driver of that car, mirrored and with the hands on his legs. Somebody at the
+  wheel of the player's car is the driver of another one, far away, with the posture that the player's own figure would have there.
+- **Other cars:** the game tells every car its throttle, brake and steering in a message. Whoever drives one of the computer's cars gets
+  his own keys into that message, and his own car hears meanwhile that its handbrake is on. In the same way a computer's car hears that
+  it has to brake, when somebody on foot is in its way. The game puts a car that stands still back on the track, already rolling, so it
+  isn't asked about those that wait. The displays stay those of the player's own car.
 - **The places of the cameras** are in the ini: once for all cars, and in a section `[Car <number>]` for each car in which the
   player has moved one. BlurAddOns can write lines called `AddOn...` there for a car that brings its own; the player's lines
   come first.
@@ -44,7 +57,10 @@ With `Trace=1` under `[Views]` in the ini, the plugin writes once a second into 
 
 | | |
 | --- | --- |
-| `src/Views`, `src/FreeCamera` | the views and looking around, and the camera that flies. They know nothing about the game, so `tests` can try them |
+| `src/Views`, `src/FreeCamera` | the views and looking around, and the camera that flies |
+| `src/Walker`, `src/Body` | somebody on foot, and how his body moves. All four know nothing about the game, so `tests` can try them |
+| `src/Trip` | in which car and on which seat the player is, or outside; what the cars hear meanwhile |
+| `src/Figures` | who sits or stands where, other than the game has it, and what of a figure isn't shown |
 | `src/Game` | reads the cameras and the car out of the running game, and puts the picture back |
 | `src/Input`, `src/Keys` | the mouse and the keys, out of the messages that Windows sends to the game's window |
 | `src/Hint`, `src/Painter` | the panel with the keys of the free camera, and how it gets onto the picture |

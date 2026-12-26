@@ -1,11 +1,14 @@
 // Tries the views without the game: a car on an empty plane, the game's camera 5 m behind it, and a player with a mouse.
 
+#include "Body.hpp"
 #include "FreeCamera.hpp"
 #include "Hint.hpp"
 #include "Input.hpp"
 #include "Keys.hpp"
 #include "Settings.hpp"
 #include "Views.hpp"
+#include "Figures.hpp"
+#include "Walker.hpp"
 #include "game/Cameras.hpp"
 
 #include <array>
@@ -15,9 +18,14 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <random>
+#include <span>
+#include <tuple>
+#include <utility>
 
-#undef near // windows.h still has it from the days of 16 bits
+#undef near // windows.h still has these from the days of 16 bits
+#undef far
 
 using namespace camera;
 
@@ -513,12 +521,12 @@ void freeKeys()
     check(keys[place('W')] != 0 && keys[kLeftShift] != 0, "while somebody drives, the game gets all keys");
     keys.fill(0);
     input.hideKeys(keys.data(), keys.size());
-    input.setFlying(true);
+    input.setKeysFor(Input::For::FreeCamera);
     press();
     input.hideKeys(keys.data(), keys.size());
     check(keys[place('W')] == 0 && keys[place('H')] == 0 && keys[kLeftShift] == 0, "the free camera keeps its own to itself");
     check(keys[kArrowUp] != 0 && keys[place('C')] != 0, "... and the others still drive the car");
-    input.setFlying(false);
+    input.setKeysFor(Input::For::Car);
     press();
     input.hideKeys(keys.data(), keys.size());
     check(keys[place('W')] == 0, "a key that is still down at the end doesn't reach the car");
@@ -530,16 +538,288 @@ void freeKeys()
 
     settings.free.keys = {keyCode("up"), keyCode("down"), keyCode("left"), keyCode("right"), keyCode("pageup"), keyCode("pagedown")};
     input.setKeys(settings);
-    input.setFlying(true);
+    input.setKeysFor(Input::For::FreeCamera);
     press();
     input.hideKeys(keys.data(), keys.size());
     check(keys[kArrowUp] == 0 && keys[place('W')] != 0, "other keys can be chosen, the arrows, too");
+    input.setKeysFor(Input::For::Game);
+    keys.fill(0);
+    input.hideKeys(keys.data(), keys.size());
+    keys[place('F')] = keys[place('W')] = 0x80;
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('F')] != 0 && keys[place('W')] != 0, "in a menu the game gets everything");
+    keys.fill(0);
+    input.hideKeys(keys.data(), keys.size());
+    input.setKeysFor(Input::For::Car);
+    keys[place('F')] = keys[place('W')] = 0x80;
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('F')] == 0 && keys[place('W')] != 0, "while somebody drives, only the key for getting out isn't the game's");
+    keys.fill(0);
+    input.hideKeys(keys.data(), keys.size());
+    input.setKeysFor(Input::For::Foot);
+    keys[place('A')] = keys[place(' ')] = keys[kArrowUp] = 0x80;
+    input.hideKeys(keys.data(), keys.size());
+    check(keys[place('A')] == 0 && keys[place(' ')] == 0 && keys[kArrowUp] != 0, "who walks keeps the keys for that");
 
     bool all = true;
     for (int code = 1; code < 256; ++code)
         if (const std::string name = keyName(code); name != "?")
             all = all && !name.empty() && (std::isupper(static_cast<unsigned char>(name[0])) != 0 || std::isdigit(static_cast<unsigned char>(name[0])) != 0);
     check(all && keyName('W') == "W" && keyName(keyCode("shift")) == "Shift" && keyName(keyCode("F7")) == "F7" && keyName(keyCode("numpad3")) == "Num 3", "keys have names one can read");
+}
+
+/// A world of boxes: a floor, a wall across the way 5 m ahead, a kerb of 20 cm on the left, and a drop of 3 m on the right.
+Contact feel(const Vec3& from, const Vec3& to)
+{
+    struct Block {
+        Vec3 least, most;
+    };
+    static const Block kWorld[] = {{{-50, -1, -50}, {6, 0, 50}}, {{-3, 0, 5}, {3, 4, 6}}, {{-9, 0, -50}, {-4, 0.2f, 50}}, {{6, -4, -50}, {50, -3, 50}}};
+    Contact nearest;
+    const float start[] = {from.x, from.y, from.z}, end[] = {to.x, to.y, to.z};
+    for (const Block& block : kWorld) {
+        const float least[] = {block.least.x, block.least.y, block.least.z}, most[] = {block.most.x, block.most.y, block.most.z};
+        float in = 0, out = 1;
+        int side = -1;
+        bool misses = false;
+        for (int i = 0; i < 3 && !misses; ++i) {
+            const float way = end[i] - start[i];
+            if (std::abs(way) < 1e-9f) {
+                misses = start[i] < least[i] || start[i] > most[i];
+                continue;
+            }
+            const float a = ((way > 0 ? least[i] : most[i]) - start[i]) / way, b = ((way > 0 ? most[i] : least[i]) - start[i]) / way;
+            if (a > in) {
+                in = a;
+                side = i;
+            }
+            out = std::min(out, b);
+        }
+        if (misses || side < 0 || in > out || in >= nearest.free)
+            continue;
+        nearest.free = in;
+        float normal[3] = {};
+        normal[side] = end[side] > start[side] ? -1.0f : 1.0f;
+        nearest.normal = {normal[0], normal[1], normal[2]};
+    }
+    return nearest;
+}
+
+/// Where something is on a body whose bones are like this. `asMade` is seen from the person, as he was made.
+Vec3 onBody(const Bones& bones, std::size_t part, const Vec3& asMade)
+{
+    const blur::Skin::Bone& one = bones[part];
+    return one.right * -asMade.x + one.up * asMade.y + one.forward * -asMade.z + one.middle;
+}
+
+void onFoot()
+{
+    Settings settings;
+    Walker walker(feel, freeAlways);
+    const auto walk = [&](Walker::Wish wish, float seconds, std::span<const Car> cars = {}) {
+        float highest = -100;
+        for (float at = 0; at < seconds; at += 1.0f / 60) {
+            walker.update(1.0f / 60, wish, settings.foot, settings.mouse, cars);
+            wish.lookRight = wish.lookUp = 0; // steps of the mouse come once
+            wish.jumps = false;
+            highest = std::max(highest, walker.place().y);
+        }
+        return highest;
+    };
+    walker.begin({0, 0.3f, 0}, {0, 0, 1});
+    walk({}, 0.5f);
+    check(near(walker.place(), {0, 0, 0}, 0.01f) && walker.posture().hips.y > 0.8f, "who gets out stands on the ground");
+    walk({.ahead = 1}, 1.5f);
+    check(near(walker.place().z, 2.85f, 0.25f) && near(walker.place().x, 0, 0.01f), "W walks ahead, 2 metres per second");
+    walk({.ahead = 1}, 3);
+    check(near(walker.place().z, 5 - 0.3f, 0.03f), "a wall stops him");
+    walk({.right = 1, .ahead = 1}, 1);
+    check(walker.place().x > 1 && near(walker.place().z, 4.7f, 0.05f), "... and along it he goes on");
+
+    walker.begin({-3, 0, 0}, {-1, 0, 0});
+    const float kerb = walk({.ahead = 1}, 1.5f);
+    check(near(kerb, 0.2f, 0.02f) && walker.place().x < -5, "a kerb he just steps up");
+    walk({.lookRight = 1800}, 0.3f);
+    walk({.ahead = 1}, 2);
+    check(near(walker.place().y, 0, 0.02f) && walker.place().x > -4, "... and down again, after he has turned around");
+
+    walker.begin({0, 0, 0}, {0, 0, -1});
+    const float jump = walk({.jumps = true}, 1);
+    check(jump > 0.5f && jump < 0.7f && near(walker.place().y, 0, 0.01f), "Space jumps, half a metre");
+    walk({.ahead = 1, .sprints = true}, 2);
+    check(walker.place().z < -10.5f && walker.place().z > -13, "Shift runs");
+    walk({.ahead = 1, .crouches = true}, 1);
+    const Vec3 crouched = walker.camera().position;
+    check(walker.posture().hips.y < 0.65f && crouched.y < 1.7f, "Ctrl crouches, and the camera comes down with him");
+
+    walker.begin({5, 0, 0}, {1, 0, 0});
+    walk({.ahead = 1}, 0.9f);
+    check(walker.place().y < -0.2f && walker.place().y > -3, "behind an edge he falls");
+    walk({}, 1.5f);
+    check(near(walker.place().y, -3, 0.01f) && !walker.isLost(), "... and lands");
+    Walker nowhere([](const Vec3&, const Vec3&) { return Contact{}; }, freeAlways);
+    nowhere.begin({}, {0, 0, 1});
+    for (int i = 0; i < 300; ++i)
+        nowhere.update(1.0f / 60, {}, settings.foot, settings.mouse, {});
+    check(nowhere.isLost(), "who falls out of the world is lost");
+
+    // A car comes from the right at 20 metres per second.
+    walker.begin({0, 0, 0}, {0, 0, 1});
+    Car car;
+    car.axes = {{0, 0, 1}, kUp, {-1, 0, 0}};
+    car.velocity = {-20, 0, 0};
+    car.position = {6, 0.5f, 0.3f};
+    float flew = 0, lowest = 1;
+    bool isInside = false;
+    const auto headOf = [&] { return onBody(bonesOf(walker.posture()), bone::Head, {0, 1.6f, 0.08f}); };
+    for (int i = 0; i < 120; ++i) {
+        car.position = car.position + car.velocity * (1.0f / 60);
+        walker.update(1.0f / 60, {.ahead = 1}, settings.foot, settings.mouse, {&car, 1});
+        flew = std::max(flew, walker.place().y);
+        lowest = std::min(lowest, headOf().y);
+        const Vec3 seen = car.axes.toLocal(walker.place() - car.position);
+        isInside = isInside || (std::abs(seen.x) < 0.9f && std::abs(seen.z) < 2.2f);
+    }
+    check(flew > 0.3f && !isInside && std::abs(walker.place().z) > 1, "a car that drives into him throws him aside");
+    check(lowest < 0.4f && walker.isDown(), std::format("... and down, and there no key helps him (his head is {:.2f} m high)", lowest).c_str());
+    walk({}, 3);
+    check(!walker.isDown() && headOf().y > 1.5f && near(walker.posture().hips, moving({}).hips, 0.03f), "... until he has got up, and stands as before");
+    car.velocity = {};
+    walk({}, 1);
+    const Vec3 before = walker.place();
+    car.position = before + Vec3{0, 0.5f, 1.2f};
+    walk({}, 0.3f, {&car, 1});
+    check(near(walker.place(), before, 0.3f), "one that stands does nothing");
+    walk({.ahead = 1, .sprints = true}, 0.4f, {&car, 1});
+    check(!walker.isDown(), "... not even when he runs into it");
+
+    walker.begin({0, 0, 0}, {0, 0, 1});
+    const auto away = [&] {
+        walk({}, 1.5f);
+        return length(walker.camera().position - walker.place() - kUp * 1.6f);
+    };
+    const float close = away();
+    walker.setNearness(Nearness::Far);
+    const float far_ = away();
+    walker.setNearness(Nearness::Eyes);
+    const float inHisEyes = away();
+    check(inHisEyes < 0.25f && close > 2.2f && close < 3 && far_ > 4.4f, "three cameras: close, far, and in his eyes");
+    check(walker.hidden() == blur::kHead, "... where he doesn't see his own head");
+    walk({.lookRight = 500}, 0.5f);
+    const float turned = std::atan2(walker.camera().axes.forward.x, walker.camera().axes.forward.z);
+    check(turned > 0.5f && walker.axes().forward.z > 0.99f, "he can turn his head there");
+    walk({.lookRight = 600}, 1);
+    check(walker.axes().forward.x > 0.3f, "... and his feet follow when it can't go further");
+    const Vec3 looks = walker.camera().axes.forward, from = walker.place();
+    walk({.ahead = -1}, 1);
+    check(dot(walker.place() - from, looks) < -1.2f && dot(walker.camera().axes.forward, looks) > 0.99f, "he walks backwards and goes on looking ahead");
+    walk({.right = 1}, 1);
+    check(dot(walker.camera().axes.forward, looks) > 0.99f, "... and steps aside");
+    walk({.lookUp = -5000}, 0.5f);
+    check(walker.camera().axes.forward.y < -0.95f, "... or looks at his feet");
+    walker.begin({0, 0, 4.7f}, {0, 0, 1});
+    walk({.ahead = 1, .crouches = true}, 1);
+    check(walker.camera().position.z < 5, "his eyes stay on this side of a wall");
+    walker.setNearness(Nearness::Close);
+    walker.begin({0, 0, 0}, {0, 0, 1}, {0, 0, 9});
+    walk({}, 0.5f);
+    check(walker.isDown() && walker.place().z > 1.5f, "who jumps out of a car that drives falls");
+    walk({}, 4);
+    check(!walker.isDown(), "... and gets up");
+    walker.begin({0, 0, 0}, {0, 0, 1});
+    walk({}, 1);
+    check(walker.camera().axes.forward.z > 0.9f, "... behind him");
+    walk({.lookRight = 900, .holds = true}, 0.4f);
+    check(walker.camera().axes.forward.x > 0.9f, "the mouse looks around");
+    walk({.ahead = 1}, 0.5f);
+    check(walker.axes().forward.x > 0.9f, "... and he walks where it looks");
+    walk({.right = -1}, 3);
+    check(std::abs(walker.camera().axes.forward.x) < 0.95f, "with the keys alone, the camera comes along");
+}
+
+/// Somebody who walks. With a folder his body can be looked at there, in several postures.
+void walking(const char* folder)
+{
+    constexpr Vec3 kLeftBall{-0.155f, -0.013f, 0.119f}, kRightBall{0.155f, -0.013f, 0.119f}, kLeftHeel{-0.15f, -0.013f, -0.055f};
+    const Bones still = bonesOf(moving({}));
+    check(near(onBody(still, bone::LeftFoot, kLeftBall).y, 0, 0.004f) && near(onBody(still, bone::RightFoot, kRightBall).y, 0, 0.004f), "who stands has both feet on the ground");
+    check(onBody(still, bone::Head, {0, 1.70f, 0}).y > 1.66f && onBody(still, bone::LeftHand, {-0.6f, 1.0f, 0.2f}).y < 0.92f, "... upright, with his arms down");
+
+    for (const auto& [speed, crouch, name] : {std::tuple{1.6f, 0.0f, "walking"}, std::tuple{6.0f, 0.0f, "running"}, std::tuple{1.0f, 1.0f, "crouching"}}) {
+        float slid = 0, lowest = 1, highest = 0, jump = 0, both = 0, place = 0;
+        std::optional<Vec3> stood, before;
+        constexpr int kPictures = 200;
+        for (int i = 0; i < kPictures; ++i) {
+            const float phase = static_cast<float>(i) / kPictures, step = speed / stepsPerSecond(speed, crouch) / kPictures;
+            place = step * static_cast<float>(i);
+            const Bones bones = bonesOf(moving({.phase = phase, .speed = speed, .crouch = crouch}));
+            const Vec3 ball = onBody(bones, bone::LeftFoot, kLeftBall) + Vec3{0, 0, place}, heel = onBody(bones, bone::LeftFoot, kLeftHeel);
+            const Vec3 other = onBody(bones, bone::RightFoot, kRightBall);
+            lowest = std::min({lowest, ball.y, heel.y, other.y});
+            highest = std::max(highest, ball.y);
+            if (ball.y < 0.012f && heel.y < 0.05f) {
+                if (stood)
+                    slid = std::max(slid, std::abs(ball.z - stood->z));
+                else
+                    stood = ball;
+            }
+            both += ball.y < 0.02f && other.y < 0.02f ? 1 : 0;
+            const Vec3 hips = onBody(bones, bone::Hips, {0, 0.873f, 0.032f});
+            if (before)
+                jump = std::max(jump, length(hips - *before));
+            before = hips;
+        }
+        check(slid < (speed > 3 ? 0.09f : 0.03f), std::format("{}, his foot stays where it stands (it slides {:.0f} mm)", name, slid * 1000).c_str());
+        check(lowest > -0.02f && highest > 0.03f, std::format("... and isn't in the ground ({:.0f} mm), but goes up on its way ({:.0f} mm)", lowest * 1000, highest * 1000).c_str());
+        check((both > 0) == (speed < 3), speed < 3 ? "... with both of them down at times" : "... with none of them down at times");
+        check(jump < 0.012f, std::format("... and his hips move softly ({:.1f} mm)", jump * 1000).c_str());
+    }
+
+    const auto far = [](const Bones& bones, std::size_t one, std::size_t part, const Vec3& asMade) { return length(onBody(bones, one, asMade) - onBody(bones, part, asMade)); };
+    const Bones runs = bonesOf(moving({.phase = 0.3f, .speed = 6, .air = 0.4f, .lookRight = 0.5f}));
+    check(far(runs, bone::LeftThigh, bone::LeftShin, {-0.122f, 0.468f, 0.059f}) < 0.002f && far(runs, bone::RightShin, bone::RightFoot, {0.150f, 0.074f, 0.001f}) < 0.004f
+              && far(runs, bone::LeftArm, bone::LeftForearm, {-0.385f, 1.2f, 0.043f}) < 0.002f, "nothing comes off him");
+
+    // A driver, roughly: legs ahead, hands up at the wheel.
+    Posture sits = moving({});
+    sits.hips = {-0.4f, -0.05f, -0.25f};
+    for (const std::size_t part : {bone::LeftThigh, bone::RightThigh})
+        sits.turns[part] = Axes{}.turnedAround({1, 0, 0}, -80 * kRadians);
+    for (const std::size_t part : {bone::LeftShin, bone::RightShin})
+        sits.turns[part] = Axes{}.turnedAround({1, 0, 0}, -25 * kRadians);
+    const Bones driver = bonesOf(sits), beside = asPassenger(driver, true), behind = asPassenger(driver, false);
+    check(onBody(beside, bone::Hips, {0, 0.873f, 0}).x > 0.35f && onBody(behind, bone::Hips, {0, 0.873f, 0}).x < -0.35f, "a passenger sits on the other side");
+    bool rests = true;
+    for (const Bones* passenger : {&beside, &behind}) {
+        const Vec3 hand = onBody(*passenger, bone::LeftHand, {-0.565f, 1.055f, 0.153f});
+        const Vec3 hip = onBody(*passenger, bone::LeftThigh, {-0.093f, 0.865f, 0.047f}), knee = onBody(*passenger, bone::LeftThigh, {-0.122f, 0.468f, 0.059f});
+        const float away = length(cross(hand - hip, normalized(knee - hip, {})));
+        rests = rests && away > 0.06f && away < 0.16f && dot(hand - hip, normalized(knee - hip, {})) > 0.05f;
+    }
+    check(rests, "... with his hands on his legs");
+
+    const Vec3 left{-0.4f, 0.8f, 0.1f}, right{0.4f, 0.8f, 0.1f};
+    check(near(onSeat(Seat::Wheel, left), left) && near(onSeat(Seat::Front, left), right) && near(onSeat(Seat::Front, right), left), "the seat in front is on the other side");
+    check(onSeat(Seat::RearRight, left).x > 0 && onSeat(Seat::RearRight, right).x > 0 && onSeat(Seat::RearLeft, left).x < 0 && onSeat(Seat::RearLeft, right).x < 0
+              && onSeat(Seat::RearLeft, left).z < left.z - 0.5f, "... and the rear ones are where they say, wherever the wheel is");
+
+    if (folder == nullptr)
+        return;
+    std::ofstream file(std::filesystem::path(folder) / "postures.raw", std::ios::binary);
+    const auto write = [&file](const Bones& bones) { file.write(reinterpret_cast<const char*>(bones.data()), sizeof(bones)); };
+    write(still);
+    for (const auto& [speed, crouch] : {std::pair{1.6f, 0.0f}, std::pair{6.0f, 0.0f}, std::pair{1.0f, 1.0f}})
+        for (int i = 0; i < 8; ++i)
+            write(bonesOf(moving({.phase = static_cast<float>(i) / 8, .speed = speed, .crouch = crouch})));
+    write(bonesOf(moving({.phase = 0.1f, .speed = 3, .air = 1})));
+    write(bonesOf(moving({.crouch = 1})));
+    for (int i = 1; i <= 8; ++i)
+        write(bonesOf(moving({.down = static_cast<float>(i) / 8})));
+    for (int i = 1; i <= 8; ++i)
+        write(bonesOf(moving({.down = static_cast<float>(i) / 8, .onFace = true})));
+    write(driver);
+    write(beside);
+    write(behind);
 }
 
 /// The panel. With a folder it can be looked at there, too.
@@ -550,15 +830,16 @@ void panel(const char* folder)
                     {{{{"W"}, {"A"}, {"S"}, {"D"}}, "fly"},
                      {{{"E"}, {"Q"}}, "up, down"},
                      {{{"Shift"}}, "faster"},
-                     {{{"Alt"}, {"", Mouse::Wheel}}, "fly speed: 8.0 m/s"},
+                     {{{"Alt"}, {"", Mouse::Wheel}}, "fly speed: 0.9 m/s"},
                      {{{"", Mouse::Right}}, "look around"},
                      {{{"", Mouse::Right}, {"", Mouse::Wheel}}, "zoom"},
                      {{{"H"}}, "HUD off, on"},
-                     {{{"C"}}, "back to the car"}}};
+                     {{{"C"}}, "back to the car"},
+                     {{}, "Stand in the way of a car: it stops"}}};
     const auto began = std::chrono::steady_clock::now();
     const Drawing drawing = draw(hint, 1), larger = draw(hint, 2);
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
-    check(drawing.width > 300 && drawing.width < 600 && drawing.height > 200 && drawing.height < 400, "the panel is as large as it should be");
+    check(drawing.width > 300 && drawing.width < 600 && drawing.height > 200 && drawing.height < 440, "the panel is as large as it should be");
     check(std::abs(larger.width - 2 * drawing.width) < 40 && std::abs(larger.height - 2 * drawing.height) < 4, "... on every screen");
     check(took < 400, "drawing it takes no time");
     bool sound = drawing.pixels.size() == static_cast<std::size_t>(drawing.width) * drawing.height;
@@ -632,11 +913,16 @@ void files()
     file.create("[Views]\nKey=X\n");
     check(file.load().key != 'X', "settings that are there stay");
     settings = file.load();
-    check(settings.free.keys == Settings{}.free.keys && settings.free.fast == 0x10 && near(settings.free.speed, 8) && settings.free.hint, "the free camera has its keys");
+    check(settings.free.keys == Settings{}.free.keys && settings.free.fast == 0x10 && near(settings.free.speed, 0.9f) && settings.free.hint, "the free camera has its keys");
     file.create("[Free]\nKeys=UP, DOWN, LEFT, RIGHT, PAGEUP, PAGEDOWN\nFast=ctrl\nSpeed=12.5\nHud=F6\nHint=0\n");
     settings = file.load();
     check(settings.free.keys == std::array{0x26, 0x28, 0x25, 0x27, 0x21, 0x22} && settings.free.fast == 0x11 && settings.free.hud == 0x75, "... or others");
     check(near(settings.free.speed, 12.5f) && !settings.free.hint, "... and how fast it is");
+    check(settings.foot.key == 'F' && settings.foot.crouches == 0x11 && near(settings.foot.walk, 2), "walking has its keys");
+    file.create("[OnFoot]\nKey=G\nKeys=UP, DOWN, LEFT, RIGHT\nCrouch=C\nWalkSpeed=1.5\nMouseAlone=1\n");
+    settings = file.load();
+    check(settings.foot.key == 'G' && settings.foot.keys == std::array{0x26, 0x28, 0x25, 0x27} && settings.foot.crouches == 'C' && near(settings.foot.walk, 1.5f) && settings.foot.mouseAlone,
+          "... or others");
     file.saveSpeed(20.04f);
     check(near(file.load().free.speed, 20), "how fast it was is saved");
     std::filesystem::remove(ini);
@@ -668,6 +954,8 @@ int main(int count, char** words)
     freeInCar();
     freeZoom();
     freeKeys();
+    onFoot();
+    walking(count > 1 ? words[1] : nullptr);
     panel(count > 1 ? words[1] : nullptr);
     olderFile();
     files();

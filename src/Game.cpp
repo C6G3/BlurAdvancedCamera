@@ -18,6 +18,7 @@ constexpr float kEyesUp = 0.83f, kEyesForward = -0.05f;
 constexpr float kAtHead = 0.35f; ///< metres from there: his head would be in the picture
 
 constexpr float kNearInside = 0.04f; ///< in the car, things may be this near
+constexpr float kNearEyes = 0.07f;   ///< ... and on foot, in the walker's eyes: nearer than that is only his collar
 constexpr auto kReading = 500ms;     ///< so often it looks whether the settings have changed
 constexpr auto kPause = 1s;          ///< no picture for so long: there was a menu, and the key and the mouse were meant for that
 
@@ -26,7 +27,7 @@ constexpr float kFaster = 1.25f;     ///< times as fast for one notch of the whe
 constexpr float kZoom = 0.93f;       ///< of the photo mode, for one notch: so much of the view is left
 constexpr float kPhotoSeconds = 1.0f / 30; ///< the photo mode moves its camera as if every picture took so long
 constexpr float kPhotoInCar = 0.08f; ///< it is made for the street: so much of its speed is left between the seats
-constexpr float kHintSeconds = 12, kSpeedSeconds = 2.5f;
+constexpr float kHintSeconds = 12, kSpeedSeconds = 2.5f, kSeatSeconds = 9;
 
 Pose poseOf(const blur::Camera& camera) { return {camera.position, axesOf(camera.turn), camera.fieldOfView}; }
 
@@ -36,6 +37,9 @@ Vec3 eyesOf(const blur::CarRecord& car)
     const float side = std::abs(wheel) > 0.1f ? wheel : car.rightHandDrive ? kHeadSide : -kHeadSide;
     return car.driver + Vec3{side, kEyesUp, kEyesForward};
 }
+
+/// On foot and in the car the camera is equally close.
+Nearness nearnessOf(View view) { return view == View::Interior ? Nearness::Eyes : view == View::Far ? Nearness::Far : Nearness::Close; }
 
 /// 0 to 1: how much there is to see of something that stays for so many seconds.
 float shownOf(std::chrono::duration<float> since, float seconds)
@@ -89,40 +93,41 @@ bool Game::meetFeed(const blur::Cameras& cameras)
         m_feed = nullptr;
         m_vehicle = nullptr;
         m_inside = m_tailHidden = m_isFree = m_lastIsOurs = false;
-        m_driver = nullptr;
         return false;
     }
+    if (feed != m_feed)
+        m_showsCar = false;
     if (feed != m_feed || vehicle != m_vehicle || vehicle->number != m_number) { // another race, or another car
         m_isFree = false;
         m_feed = feed;
         m_vehicle = vehicle;
         meetCar();
-        m_gameView = feed->view;
         m_views.startOver();
-        if (m_views.view() != View::Normal && feed->view != 0)
-            blur::setView(*feed, 0, 0);
     }
-    m_driver = blur::driverOf(*vehicle);
     return true;
 }
 
-/// The view has changed from `before`. The game doesn't draw the player's car while it shows its camera on the bonnet, so
-/// behind our own views it has to show the other one.
-void Game::showOther(View before)
+/// The player has chosen another one than `before`.
+void Game::rememberView(View before)
 {
-    if (m_views.view() == before)
+    if (m_views.view() == before || !m_views.settings().remember)
         return;
-    if (before == View::Normal) {
+    m_file.saveLast(m_views.view());
+    m_file.hasChanged(); // by the plugin itself, so there is nothing new in it
+}
+
+/// The game doesn't draw the player's car while it shows its camera on the bonnet. So behind the pictures of our own it has to show the other
+/// one.
+void Game::keepCarSeen()
+{
+    const bool isOurs = m_isFree || m_trip.isOnFoot() || m_views.view() != View::Normal;
+    if (isOurs == m_showsCar)
+        return;
+    m_showsCar = isOurs;
+    if (isOurs)
         m_gameView = m_feed->view;
-        if (m_gameView != 0)
-            blur::setView(*m_feed, 0, 0);
-    }
-    else if (m_views.view() == View::Normal && m_gameView != 0)
-        blur::setView(*m_feed, m_gameView, 0);
-    if (m_views.settings().remember) {
-        m_file.saveLast(m_views.view());
-        m_file.hasChanged(); // by the plugin itself, so there is nothing new in it
-    }
+    if (m_gameView != 0)
+        blur::setView(*m_feed, isOurs ? 0 : m_gameView, 0);
 }
 
 /// How often the key for the views was pressed, also long, as long as nothing was moved with it.
@@ -130,23 +135,23 @@ int Game::pressesOf(const Input::News& news) { return news.key.presses + (news.k
 
 /// The mouse looks around, and a click with its wheel looks ahead again. While the key is held, the same moves the camera
 /// itself and puts it back. A press of the key shows the next view.
-void Game::readInput(const Input::News& news, bool playerDrives)
+void Game::readInput(const Input::News& news)
 {
     const bool wasMoving = m_moving;
-    m_moving = playerDrives && news.key.held && m_views.view() != View::Normal;
+    m_moving = m_playerDrives && news.key.held && m_views.view() != View::Normal;
     m_moved = m_moved && wasMoving;
     if (m_moving && (news.middleClick || news.right != 0 || news.ahead != 0 || news.wheel != 0)) {
         if (news.middleClick)
             m_views.moveBack();
         else
-            m_views.move(news.right, news.ahead, news.wheel);
+            m_views.move(m_car.isMirrored ? -news.right : news.right, news.ahead, news.wheel);
         m_moved = true;
     }
     if (!m_moving && m_moved) {
         m_file.saveCar(m_number, m_name, m_views.view(), m_views.own());
-        m_file.hasChanged(); // see showOther
+        m_file.hasChanged(); // see rememberView
     }
-    if (!playerDrives || m_moving)
+    if (!m_playerDrives || m_moving)
         return;
 
     if (news.middleClick)
@@ -156,7 +161,7 @@ void Game::readInput(const Input::News& news, bool playerDrives)
     for (int i = pressesOf(news); i > 0; --i) {
         const View before = m_views.view();
         m_views.next();
-        showOther(before);
+        rememberView(before);
     }
 }
 
@@ -165,16 +170,19 @@ bool Game::onCameraButton(blur::Feed& feed)
     if (&feed != m_feed || !feed.mayChange || !feed.isShown)
         return false;
     const View before = m_views.view();
-    if (!m_isFree && before == View::Normal && !m_views.settings().gameButton)
+    const bool isOnFoot = m_trip.isOnFoot();
+    if (!m_isFree && !isOnFoot && before == View::Normal && !m_views.settings().gameButton)
         return false; // it changes between its own two
     if (blur::cameraButtonPressed(feed)) {
         if (m_isFree)
             endFree();
+        else if (isOnFoot)
+            nextNearness();
         else if (m_views.settings().gameButton)
             m_views.next();
         else
             m_views.show(View::Normal);
-        showOther(before);
+        rememberView(before);
     }
     return true;
 }
@@ -210,16 +218,27 @@ Moment Game::momentOf(const blur::Feed& feed, float seconds, bool playerDrives) 
     now.playerDrives = playerDrives;
     now.car.position = m_vehicle->position;
     now.car.axes = {m_vehicle->right, m_vehicle->up, m_vehicle->forward};
-    now.car.eyes = m_eyes;
+    if (m_eyes) {
+        now.car.eyes = m_trip.eyesFrom(*m_eyes);
+        now.car.isMirrored = m_trip.isMirrored(*m_eyes);
+    }
     if (m_vehicle->motion != nullptr)
         now.car.velocity = *reinterpret_cast<const Vec3*>(m_vehicle->motion + blur::kSpeedInMotion);
     return now;
 }
 
-void Game::onCameras(blur::Cameras& cameras, float seconds)
+void Game::onDrivers()
+{
+    if (blur::Cameras* cameras = blur::camerasOfRace())
+        m_isPrepared = prepare(*cameras);
+}
+
+/// First in every picture: what the player does, and where that brings him. His figure and the camera come after it, so they are always
+/// together. False: there is no race.
+bool Game::prepare(blur::Cameras& cameras)
 {
     if (!meetFeed(cameras))
-        return;
+        return false;
     const Clock::time_point time = Clock::now();
     const Clock::duration passed = time - m_last;
     if (passed > kPause)
@@ -230,30 +249,84 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
         if (m_file.hasChanged())
             readSettings();
     }
+    m_playerDrives = m_feed->mayChange && m_feed->isShown;
+    m_news = m_input.take();
+    m_seconds = std::min(std::chrono::duration<float>(passed).count(), kLongest);
+    meetTrip(cameras, evenly(m_seconds));
+    return true;
+}
 
-    const bool playerDrives = m_feed->mayChange && m_feed->isShown;
-    const Moment now = momentOf(*m_feed, seconds, playerDrives);
+/// Pictures don't come evenly, and who runs would see everything near him tremble. So the steps are as long as they are on average, and what
+/// that leaves over comes a little at a time.
+float Game::evenly(float seconds)
+{
+    m_even = m_even > 0 ? m_even + (seconds - m_even) * 0.1f : seconds;
+    m_late += seconds;
+    const float step = std::clamp(m_even + (m_late - m_even) * 0.1f, 0.3f * m_even, 3 * m_even);
+    m_late = std::clamp(m_late - step, -kLongest, kLongest);
+    return step;
+}
+
+void Game::onCameras(blur::Cameras& cameras, float seconds)
+{
+    if (!(std::exchange(m_isPrepared, false) ? meetFeed(cameras) : prepare(cameras)))
+        return;
+    const Moment now = momentOf(*m_feed, seconds, m_playerDrives);
     m_car = now.car;
-    const Input::News news = m_input.take();
-    const bool begins = !m_isFree && playerDrives && news.free % 2 != 0;
+    const bool isOnFoot = m_trip.isOnFoot(), begins = !m_isFree && m_playerDrives && m_news.free % 2 != 0;
     if (m_isFree)
-        readFreeInput(news);
+        readFreeInput(m_news);
+    else if (!isOnFoot)
+        readInput(m_news);
     else
-        readInput(news, playerDrives);
+        for (int i = pressesOf(m_news); i > 0; --i)
+            nextNearness();
 
     Result result;
-    if (!m_isFree) {
-        result = m_views.update(now);
+    if (m_trip.hasChanged()) { // the game's cameras have only just gone to the other car, so this picture stays as the last one was
+        result.pose = m_lastPose;
+        result.changed = true;
+        result.inside = m_inside;
+        result.tailHidden = m_tailHidden;
+        m_cuts = true;
+    }
+    else if (!m_isFree) {
+        if (isOnFoot)
+            result = {.pose = m_trip.camera(), .changed = true};
+        else
+            result = m_views.update(now);
         result.cut = std::exchange(m_cuts, false) || result.cut;
         if (begins)
             beginFree(result.pose);
     }
-    if (m_isFree) // in slow motion it flies as fast as ever, so the game's own seconds don't count
-        result = fly(news, std::min(std::chrono::duration<float>(passed).count(), kLongest));
-    if (!m_isFree || m_feed->isShown)
+    if (m_isFree)
+        result = fly(m_news, m_seconds);
+    keepCarSeen();
+    if (m_feed->isShown || (!m_isFree && !isOnFoot))
         put(result);
     if (m_views.settings().trace)
         trace(*m_feed, result);
+}
+
+/// The player may get in or out. The camera stays as close to him as it was.
+void Game::meetTrip(blur::Cameras& cameras, float seconds)
+{
+    const bool wasOnFoot = m_trip.isOnFoot();
+    if (!wasOnFoot)
+        m_trip.setNearness(nearnessOf(m_views.view()));
+    m_trip.update(cameras, seconds, m_news, m_isRace && m_playerDrives && !m_isFree, m_views.settings(), *m_vehicle, m_eyes);
+    const Nearness nearness = m_trip.nearness();
+    if (!wasOnFoot || m_trip.isOnFoot() || nearness == nearnessOf(m_views.view()))
+        return;
+    const std::vector<View>& views = m_views.settings().order;
+    const bool hasClose = std::ranges::find(views, View::Close) != views.end();
+    m_views.show(nearness == Nearness::Eyes ? View::Interior : nearness == Nearness::Far ? View::Far : hasClose ? View::Close : View::Normal);
+}
+
+void Game::nextNearness()
+{
+    const Nearness nearness = m_trip.nearness();
+    m_trip.setNearness(nearness == Nearness::Eyes ? Nearness::Close : nearness == Nearness::Close ? Nearness::Far : Nearness::Eyes);
 }
 
 /// What the player sees next.
@@ -271,27 +344,30 @@ void Game::put(const Result& result)
         shown.lastTurn = quaternionOf(last.axes);
         shown.lastFieldOfView = last.fieldOfView;
     }
-    if (result.inside || m_inside)
-        shown.nearBorder = result.inside ? kNearInside : 0.0f;
-    if (result.inside && !m_isFree)
+    if (result.inside && !m_isFree && !m_trip.hasChanged())
         m_seat = m_car.axes.toLocal(result.pose.position - m_car.position);
+    const float nearest = hideFigure(result.pose.position, result.inside, m_isFree);
+    if (nearest != 0 || m_nearest != 0)
+        shown.nearBorder = nearest;
+    m_nearest = nearest;
     m_lastPose = result.pose;
     m_lastIsOurs = result.changed;
     m_inside = result.inside;
     m_tailHidden = result.tailHidden;
-    hideDriver(result.inside && (!m_isFree || isAtHead(result.pose.position)));
 }
 
 void Game::onEveryPicture(blur::Cameras& cameras)
 {
     const blur::Shown shown = blur::whatIsShown();
-    if (m_isFree && shown == blur::Shown::Something) { // the race is over
-        m_isFree = false;
-        saveSpeed();
+    if (shown == blur::Shown::Something) { // the race is over
+        if (std::exchange(m_isFree, false))
+            saveSpeed();
+        m_trip.end(&cameras);
     }
-    m_flies = m_isFree && shown == blur::Shown::Race;
-    m_input.setFlying(m_flies);
-    if (const bool hides = m_flies && m_wantsNoDisplays; hides != m_hidesDisplays) {
+    m_isRace = m_vehicle != nullptr && shown == blur::Shown::Race;
+    using For = Input::For;
+    m_input.setKeysFor(!m_isRace ? For::Game : m_isFree ? For::FreeCamera : m_trip.isOnFoot() ? For::Foot : m_trip.canHaveChauffeur() ? For::Passenger : For::Car);
+    if (const bool hides = m_isRace && m_isFree && m_wantsNoDisplays; hides != m_hidesDisplays) {
         m_hidesDisplays = hides;
         blur::showDisplays(!hides);
     }
@@ -307,24 +383,16 @@ void Game::onEveryPicture(blur::Cameras& cameras)
 /// It begins at the picture that would have come next.
 void Game::beginFree(const Pose& pose)
 {
-    m_painter.begin();
     m_isFree = true;
     m_wantsNoDisplays = false;
     m_begun = m_last;
     m_free.begin(pose, m_car);
-    if (m_views.view() == View::Normal) { // see showOther
-        m_gameView = m_feed->view;
-        if (m_gameView != 0)
-            blur::setView(*m_feed, 0, 0);
-    }
 }
 
 void Game::endFree()
 {
     m_isFree = false;
     m_cuts = true;
-    if (m_views.view() == View::Normal && m_gameView != 0)
-        blur::setView(*m_feed, m_gameView, 0);
     saveSpeed();
 }
 
@@ -336,7 +404,7 @@ void Game::saveSpeed()
     Settings settings = m_views.settings();
     settings.free.speed = m_speed;
     m_views.setSettings(settings);
-    m_file.hasChanged(); // see showOther
+    m_file.hasChanged(); // see rememberView
 }
 
 void Game::readFreeInput(const Input::News& news)
@@ -356,7 +424,7 @@ Result Game::fly(const Input::News& news, float seconds)
 {
     const Settings::Mouse& mouse = m_views.settings().mouse;
     FreeCamera::Flight flight;
-    if (m_flies) {
+    if (m_isRace) {
         flight.way = news.way;
         flight.fast = news.fast;
         flight.right = news.right;
@@ -371,14 +439,18 @@ Result Game::fly(const Input::News& news, float seconds)
     return result;
 }
 
+/// A key, or a button of the mouse. 0 is the mouse alone.
+Hint::Press Game::pressOf(int code) const
+{
+    const Hint::Mouse button = code == 0 ? Hint::Mouse::Any : code == VK_LBUTTON ? Hint::Mouse::Left : code == VK_RBUTTON ? Hint::Mouse::Right : Hint::Mouse::None;
+    return {button == Hint::Mouse::None ? keyName(code) : "", button};
+}
+
 /// All its keys, or only how fast it is.
-Hint Game::hint(bool isWhole) const
+Hint Game::hintOfFree(bool isWhole) const
 {
     const Settings& settings = m_views.settings();
-    const auto key = [](int code) {
-        const Hint::Mouse button = code == 0 ? Hint::Mouse::Any : code == VK_LBUTTON ? Hint::Mouse::Left : code == VK_RBUTTON ? Hint::Mouse::Right : Hint::Mouse::None;
-        return Hint::Press{button == Hint::Mouse::None ? keyName(code) : "", button};
-    };
+    const auto key = [this](int code) { return pressOf(code); };
     const Hint::Press wheel{"", Hint::Mouse::Wheel}, look = key(settings.mouse.button);
     const auto& keys = settings.free.keys;
     const std::string speed = std::format("fly speed: {:.{}f} m/s", m_speed, m_speed < 9.95f ? 1 : 0);
@@ -392,23 +464,68 @@ Hint Game::hint(bool isWhole) const
     hint.rows.push_back({{key(VK_MENU), wheel}, speed});
     if (isWhole)
         for (const Hint::Row& row : {Hint::Row{{look}, "look around"}, Hint::Row{{look, wheel}, "zoom"},
-                                     Hint::Row{{key(settings.free.hud)}, "HUD off, on"}, Hint::Row{{key(settings.key)}, "back to the car"}})
+                                     Hint::Row{{key(settings.free.hud)}, "HUD off, on"}, Hint::Row{{key(settings.key)}, m_trip.isOnFoot() ? "back to your feet" : "back to the car"}})
             hint.rows.push_back(row);
+    return hint;
+}
+
+/// What one can do here: get into a car close by, take another seat, walk.
+Hint Game::hintOfTrip(bool isWhole) const
+{
+    const Settings& settings = m_views.settings();
+    const Settings::Foot& foot = settings.foot;
+    const Hint::Press key = pressOf(foot.key), alt = pressOf(VK_MENU), shift = pressOf(VK_SHIFT);
+    Hint hint;
+    if (!m_trip.isOnFoot()) {
+        hint.title = "Passenger";
+        if (m_trip.canHaveChauffeur())
+            hint.rows.push_back({{pressOf(foot.chauffeur)}, m_trip.hasChauffeur() ? "send the driver away" : "call a driver"});
+        if (m_trip.canDrive())
+            hint.rows.push_back({{alt, key}, "take the wheel"});
+        hint.rows.push_back({{shift, key}, "another seat"});
+        hint.rows.push_back({{key}, "get out"});
+        return hint;
+    }
+    hint.title = "On foot";
+    if (const std::optional<Trip::Beside>& beside = m_trip.beside()) {
+        hint.title = beside->isOwn ? "Your car" : "A car";
+        if (beside->canDrive)
+            hint.rows.push_back({{key}, "get in and drive"});
+        hint.rows.push_back({{alt, key}, "get in as a passenger"});
+    }
+    if (isWhole) {
+        const Hint::Press look = pressOf(foot.mouseAlone ? 0 : settings.mouse.button);
+        for (const Hint::Row& row : {Hint::Row{{pressOf(foot.keys[kAhead]), pressOf(foot.keys[kToLeft]), pressOf(foot.keys[kBack]), pressOf(foot.keys[kToRight])}, "walk"},
+                                     Hint::Row{{pressOf(foot.sprints)}, "sprint"}, Hint::Row{{pressOf(foot.crouches)}, "crouch"}, Hint::Row{{pressOf(foot.jumps)}, "jump"},
+                                     Hint::Row{{look}, "look around"}, Hint::Row{{pressOf(settings.key)}, "camera: from your eyes, close, far"}})
+            hint.rows.push_back(row);
+        if (foot.carsStop && m_trip.hasComputers())
+            hint.rows.push_back({{}, "Stand in the way of a car: it stops"});
+    }
     return hint;
 }
 
 /// Nothing of it is there while the displays are hidden: then the player wants the picture alone.
 void Game::showHint()
 {
-    if (!m_flies || m_wantsNoDisplays) {
-        m_painter.show({}, 0);
-        return;
-    }
     const Clock::time_point time = Clock::now();
-    const float whole = m_views.settings().free.hint ? shownOf(time - m_begun, kHintSeconds) : 0;
-    const float speed = shownOf(time - m_speedChanged, kSpeedSeconds);
-    const bool isWhole = whole > 0;
-    m_painter.show(whole > 0 || speed > 0 ? hint(isWhole) : Hint(), isWhole ? whole : speed);
+    float shown = 0;
+    if (m_isRace && m_isFree && !m_wantsNoDisplays) {
+        const float whole = m_views.settings().free.hint ? shownOf(time - m_begun, kHintSeconds) : 0;
+        shown = whole > 0 ? whole : shownOf(time - m_speedChanged, kSpeedSeconds);
+        if (shown > 0)
+            m_hint = hintOfFree(whole > 0);
+    }
+    else if (m_isRace && !m_isFree && m_trip.place() != Trip::Place::Wheel && m_views.settings().foot.hint) {
+        const std::chrono::duration<float> since(m_trip.seconds());
+        const float whole = shownOf(since, m_trip.isOnFoot() ? kHintSeconds : kSeatSeconds);
+        shown = m_trip.beside() ? std::max(whole, 1.0f) : whole;
+        if (shown > 0)
+            m_hint = hintOfTrip(whole > 0);
+    }
+    if (shown > 0)
+        m_painter.begin();
+    m_painter.show(m_hint, shown);
 }
 
 // ---- the photo mode ----
@@ -421,8 +538,8 @@ void Game::onPhotoMode(blur::Cameras& cameras)
     m_photoIsFree = false;
     if (m_photo == nullptr || m_vehicle == nullptr || !m_lastIsOurs)
         return;
-    m_photoIsFree = m_isFree || m_inside;
-    if (m_isFree && !m_inside) // it stands in the world, and there nothing goes by
+    m_photoIsFree = m_isFree || m_inside || m_trip.isOnFoot();
+    if ((m_isFree && !m_inside) || m_trip.isOnFoot()) // it stands in the world, and there nothing goes by
         m_photo->drive = {};
     m_photo->position = m_photo->lastPosition = m_lastPose.position;
     m_photo->turn = m_photo->withoutShaking = m_photo->lastTurn = quaternionOf(m_lastPose.axes);
@@ -455,48 +572,34 @@ void Game::lookInPhotoMode(blur::PhotoCamera& photo)
     }
     if (news.holds || mouse.button == 0)
         photo.fieldOfView *= std::pow(kZoom, news.wheel); // the game keeps it within its limits
-    if (m_photoIsFree) {
-        const bool inCar = isInCar(photo.position, m_car);
-        photo.nearBorder = inCar ? kNearInside : 0;
-        hideDriver(inCar && isAtHead(photo.position));
-    }
+    if (m_photoIsFree)
+        photo.nearBorder = hideFigure(photo.position, isInCar(photo.position, m_car), true);
 }
 
 // ---- the driver ----
 
-/// The camera is where his head is, or where the player has put his seat.
-bool Game::isAtHead(const Vec3& place) const
+/// The camera is at this place. Where the player's head is, there is only the camera: his figure isn't whole then, and other things may come
+/// nearer than the game thinks. The answer is how near, or 0. `isFree`: the camera flies and is there only by chance.
+float Game::hideFigure(const Vec3& place, bool isInside, bool isFree)
 {
-    const Vec3 seen = m_car.axes.toLocal(place - m_car.position);
-    return m_car.eyes && std::min(length(seen - *m_car.eyes), length(seen - m_seat)) < kAtHead;
-}
-
-/// Leaves out of the driver what the settings say, or nothing. The game works out his skin for every picture, but not while the race
-/// stands still; so the last one is changed, too.
-void Game::hideDriver(bool isHidden)
-{
-    const Settings::Interior& shows = m_views.settings().interior;
-    const unsigned parts = !isHidden ? 0u : (shows.showsHead ? 0u : blur::kHead) | (shows.showsArms ? 0u : blur::kArms) | (shows.showsBody ? 0u : blur::kBody);
-    if (m_hidden.exchange(parts) == parts || m_photo == nullptr)
-        return;
-    const std::lock_guard lock(m_driverMutex);
-    if (const blur::Skin* driver = m_driver; driver != nullptr && m_hasWholeDriver && driver->count == m_wholeDriver.size() && driver->bones != nullptr) {
-        std::ranges::copy(m_wholeDriver, driver->bones);
-        blur::hide(*driver, parts);
+    unsigned parts = 0;
+    float nearest = 0;
+    if (m_trip.isOnFoot()) {
+        const bool isAtEyes = m_trip.nearness() == Nearness::Eyes && length(place - m_trip.camera().position) < kAtHead;
+        if (!isFree || isAtEyes)
+            parts = m_trip.hiddenOnFoot();
+        nearest = isAtEyes ? kNearEyes : 0;
     }
-}
-
-void Game::onSkin(const blur::Skin& skin)
-{
-    if (&skin != m_driver)
-        return;
-    const std::lock_guard lock(m_driverMutex);
-    m_hasWholeDriver = skin.count == m_wholeDriver.size() && skin.bones != nullptr;
-    if (!m_hasWholeDriver)
-        return;
-    std::copy_n(skin.bones, m_wholeDriver.size(), m_wholeDriver.begin());
-    if (const unsigned parts = m_hidden; parts != 0)
-        blur::hide(skin, parts);
+    else if (isInside) {
+        const Vec3 seen = m_car.axes.toLocal(place - m_car.position); // the player may have moved his seat
+        const bool isAtHead = m_car.eyes && std::min(length(seen - *m_car.eyes), length(seen - m_seat)) < kAtHead;
+        const Settings::Interior& shows = m_views.settings().interior;
+        if (!isFree || isAtHead)
+            parts = (shows.showsHead ? 0u : blur::kHead) | (shows.showsArms ? 0u : blur::kArms) | (shows.showsBody ? 0u : blur::kBody);
+        nearest = kNearInside;
+    }
+    m_trip.figures().hide(m_trip.seenFromInside(), parts);
+    return nearest;
 }
 
 /// Once a second, where everything is: for finding out what is wrong.
@@ -513,7 +616,7 @@ void Game::trace(const blur::Feed& feed, const Result& result)
     const Vec3 drawnForward = *reinterpret_cast<const Vec3*>(reinterpret_cast<const std::byte*>(&vehicle) + 0xE4);
     const Axes behind = axesOf(feed.behind->turn);
     info("{}: car {} drawn {} apart, its front {} apart; speed {}; game's camera {} looks {} at {:.0f} degrees; bonnet {}; shown {} looks {} at {:.0f}; game's view {}, driving {}{}",
-         !m_isFree ? nameOf(m_views.view()) : m_free.isCarried() ? "free in the car" : "free", m_number, say(fromCar(drawn)), say(vehicle.forward - drawnForward),
+         m_isFree ? (m_free.isCarried() ? "free in the car" : "free") : m_trip.isOnFoot() ? "on foot" : nameOf(m_views.view()), m_number, say(fromCar(drawn)), say(vehicle.forward - drawnForward),
          say(car.toLocal(m_car.velocity)), say(fromCar(feed.behind->position)), say(car.toLocal(behind.forward)), feed.behind->fieldOfView / kRadians,
          say(fromCar(feed.onBonnet != nullptr ? feed.onBonnet->position : Vec3{})), say(fromCar(result.pose.position)),
          say(car.toLocal(result.pose.axes.forward)), result.pose.fieldOfView / kRadians, feed.view, feed.mayChange, feed.isShown);

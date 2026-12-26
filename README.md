@@ -1,7 +1,8 @@
 # BlurAdvancedCamera
 
-More views on your car in Blur (2010, PC), looking around with the mouse, and a camera that flies. No file of the game is
-changed.
+More views on your car in Blur (2010, PC), looking around with the mouse, a camera that flies, and a driver who gets out, walks, and
+gets into any other car.
+No file of the game is changed.
 
 ![From the driver's seat, around the car at speed, the game's own view, and close up](docs/views.jpg)
 
@@ -64,6 +65,44 @@ all the others, and those of a controller.
 **The photo mode** of the game, in its pause menu, begins where you are looking from as well: also from the driver's seat, and from
 anywhere the free camera has flown. There, too, the right mouse button looks around and the wheel zooms.
 
+## Getting out
+
+![Beside the car, a computer's car that stops, at its wheel, and a driver for your own](docs/on%20foot.jpg)
+
+**F** gets you out of your car, and you stand beside it on your own feet, with the body of your driver. Your car waits with its
+handbrake on. The camera stays as near as it was: from the driver's seat you go on seeing with your own eyes, and from far behind the
+car it is far behind you.
+
+| | |
+| --- | --- |
+| W, A, S, D | walk |
+| Shift | sprint |
+| Ctrl | crouch |
+| Space | jump |
+| right mouse button and the mouse | look around |
+| C | the camera: from your eyes, close, far |
+| F beside a car | get in and drive |
+| Alt and F beside a car | get in as a passenger |
+
+**You can get into every car close by**, not only into your own. In one of the computer's you take the wheel, and its driver moves over to
+the other seat. They race on, of course, so **stand in the way of one, and it stops for you**; it waits as long as you are beside it. Step out
+in time, though: at full speed a car needs a long way to stop, and whoever gets hit is on the ground for a moment. So is whoever jumps out
+at full speed.
+
+**As a passenger** you sit on the other seat in front:
+
+| | |
+| --- | --- |
+| G | in your own car: another driver of the race comes and drives it. Once more, and your car stops and is yours alone |
+| Alt and F | take the wheel, also on the way |
+| Shift and F | another seat |
+| F | get out |
+
+A driver whom you have called races for you: his place, his fans and his power-ups count as yours. Without one, your car just stands there,
+and you can take a break.
+
+What you can do stands on the screen.
+
 ## Install
 
 1. Close Blur and unpack the zip into `[game folder]`, the folder where `Blur.exe` is. If Windows asks whether to replace
@@ -87,8 +126,8 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 
 Open `[game folder]\scripts\BlurAdvancedCamera.ini` with any text editor. Every line is explained in there: another key instead of
 C, the views and their order, which button of the mouse looks around and how fast, how far away the cameras are, how wide you
-see in the car, what you see of the driver, the keys of the free camera, and whether the button on your controller steps through the
-new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
+see in the car, what you see of the driver, the keys for flying and for walking, whether cars stop for you, and whether the button on
+your controller steps through the new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
 
 At its end the plugin writes the cars in which you have moved a camera, each with its name. Delete such a part, and the
 cameras of this car are back where they were. Delete the whole file, and at the next start everything is as it was at first.

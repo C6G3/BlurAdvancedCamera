@@ -150,7 +150,9 @@ void Views::turn(const Moment& now)
 Pose Views::inside(const Moment& now) const
 {
     Pose pose;
-    pose.position = now.car.position + now.car.axes.toWorld(*now.car.eyes + head());
+    Vec3 moved = head();
+    moved.x = now.car.isMirrored ? -moved.x : moved.x;
+    pose.position = now.car.position + now.car.axes.toWorld(*now.car.eyes + moved);
     pose.axes = now.car.axes.axesToWorld(looking(m_softYaw + m_stickYaw, m_softPitch));
     pose.fieldOfView = m_settings.interior.fieldOfView * kRadians;
     return pose;

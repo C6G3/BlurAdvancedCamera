@@ -101,6 +101,15 @@ inline constexpr std::uintptr_t kScreens = 0x010C34A8;
 inline constexpr std::uintptr_t kClock = 0x011AA04C;
 inline constexpr std::uintptr_t kPausesInClock = 0xB54;
 
+/// The round map on the race's display, once per picture (map in ECX): it goes along with the camera, and it is drawn, which it isn't while
+/// the displays are off. The camera that looks at all displays; what they draw in this picture; and a function that turns the last thing of
+/// that around its middle (what is drawn in ECX, degrees around each axis).
+inline constexpr std::uintptr_t kMoveMap = 0x00C73090;
+inline constexpr std::uintptr_t kDrawMap = 0x00C74F10;
+inline constexpr std::uintptr_t kDisplayCamera = 0x01166A30;
+inline constexpr std::uintptr_t kShapes = 0x01160F38;
+inline constexpr std::uintptr_t kTurnShape = 0x0077E560;
+
 /// Here stands the address of the object that shows the pictures, null until the game has started. It keeps the game's
 /// IDirect3DDevice9.
 inline constexpr std::uintptr_t kDisplay = 0x01143798;

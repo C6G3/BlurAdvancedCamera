@@ -10,6 +10,7 @@ add_library(advanced_camera STATIC
     Input.cpp
     Keys.cpp
     Log.cpp
+    Mark.cpp
     Painter.cpp
     Settings.cpp
     Trip.cpp

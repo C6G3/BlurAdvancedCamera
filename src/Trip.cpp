@@ -130,7 +130,9 @@ void Trip::update(blur::Cameras& cameras, float seconds, const Input::News& news
     lookForCars(settings.foot.carsStop);
 
     const Input::News::Foot& wants = news.foot;
-    if (hears && m_place == Place::Foot) {
+    if (hears && wants.homes > 0 && !isInOwnCar())
+        getIn(cameras, m_own, true);
+    else if (hears && m_place == Place::Foot) {
         if (m_beside && !m_walker.isDown() && (wants.gets > 0 || wants.ridesAlong > 0))
             getIn(cameras, m_beside->car, wants.gets > 0 && m_beside->canDrive);
     }
@@ -170,6 +172,15 @@ void Trip::walk(float seconds, const Input::News& news, bool hears, const Settin
         wish.lookRight = wish.lookUp = 0; // these come once
         wish.jumps = false;
     }
+}
+
+std::optional<Trip::Apart> Trip::apart() const
+{
+    const blur::Vehicle* sitsIn = m_place != Place::Foot ? car() : nullptr;
+    if (m_ownVehicle == nullptr || isInOwnCar() || (m_place != Place::Foot && sitsIn == nullptr))
+        return std::nullopt;
+    const auto yawOf = [](const Vec3& ahead) { return std::atan2(ahead.x, ahead.z); };
+    return Apart{m_ownVehicle->position, wrapped(yawOf(sitsIn != nullptr ? sitsIn->forward : m_walker.axes().forward) - yawOf(m_ownVehicle->forward))};
 }
 
 /// A computer's car stops when he stands in its way, and waits while he is beside it: otherwise nobody could ever get into one. `seen` is

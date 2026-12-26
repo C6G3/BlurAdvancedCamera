@@ -75,8 +75,9 @@ void Input::setKeys(const Settings& settings)
     const auto keptFor = [this](For who) -> std::bitset<256>& { return m_kept[static_cast<std::size_t>(who)]; };
     keptFor(For::Car) = numbersOf(std::array<int, 0>{}, {foot.key});
     keptFor(For::Passenger) = numbersOf(std::array<int, 0>{}, {foot.key, foot.chauffeur});
+    keptFor(For::OtherCar) = numbersOf(std::array<int, 0>{}, {foot.key, foot.home});
     keptFor(For::FreeCamera) = numbersOf(settings.free.keys, {settings.free.fast, settings.free.hud, foot.key});
-    keptFor(For::Foot) = numbersOf(foot.keys, {foot.key, foot.sprints, foot.crouches, foot.jumps});
+    keptFor(For::Foot) = numbersOf(foot.keys, {foot.key, foot.home, foot.sprints, foot.crouches, foot.jumps});
 }
 
 void Input::hear(UINT message, WPARAM wParam, LPARAM lParam)
@@ -131,6 +132,7 @@ void Input::hearKey(int code, bool isDown, bool isRepeated, Key::Time time)
         if (code == m_settings.foot.key)
             ++(wasDown(VK_MENU) ? m_ridesAlong : wasDown(VK_SHIFT) ? m_seats : m_gets);
         m_chauffeurs += code == m_settings.foot.chauffeur ? 1 : 0;
+        m_homes += code == m_settings.foot.home && !wasDown(VK_MENU) ? 1 : 0; // Alt and Tab lead to another program
         m_display += code == m_settings.free.hud ? 1 : 0;
         m_jumps += code == m_settings.foot.jumps ? 1 : 0;
     }
@@ -195,6 +197,7 @@ Input::News Input::take()
                  .ridesAlong = std::exchange(m_ridesAlong, 0),
                  .seats = std::exchange(m_seats, 0),
                  .chauffeurs = std::exchange(m_chauffeurs, 0),
+                 .homes = std::exchange(m_homes, 0),
                  .right = way(keys.keys, kToRight, kToLeft),
                  .ahead = way(keys.keys, kAhead, kBack),
                  .sprints = isDown(keys.sprints),

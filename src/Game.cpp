@@ -366,7 +366,12 @@ void Game::onEveryPicture(blur::Cameras& cameras)
     }
     m_isRace = m_vehicle != nullptr && shown == blur::Shown::Race;
     using For = Input::For;
-    m_input.setKeysFor(!m_isRace ? For::Game : m_isFree ? For::FreeCamera : m_trip.isOnFoot() ? For::Foot : m_trip.canHaveChauffeur() ? For::Passenger : For::Car);
+    m_input.setKeysFor(!m_isRace                    ? For::Game
+                       : m_isFree                   ? For::FreeCamera
+                       : m_trip.isOnFoot()          ? For::Foot
+                       : !m_trip.isInOwnCar()       ? For::OtherCar
+                       : m_trip.canHaveChauffeur() ? For::Passenger
+                                                    : For::Car);
     if (const bool hides = m_isRace && m_isFree && m_wantsNoDisplays; hides != m_hidesDisplays) {
         m_hidesDisplays = hides;
         blur::showDisplays(!hides);
@@ -376,6 +381,18 @@ void Game::onEveryPicture(blur::Cameras& cameras)
         m_photo = nullptr;
     else if (cameras.photo == m_photo)
         lookInPhotoMode(*m_photo);
+}
+
+void Game::onMap(const blur::Map& map)
+{
+    const blur::Race* race = m_isRace && m_views.settings().foot.carOnMap ? blur::race() : nullptr;
+    const std::optional<Trip::Apart> apart = race != nullptr && race->playerCount == 1 ? m_trip.apart() : std::nullopt; // with two pictures on the screen there are two maps
+    if (!apart || map.player != 0 || map.metres <= 0)
+        return;
+    blur::turnArrow(map, apart->turned);
+    const blur::OnPicture car = placeOn(map, blur::displayCamera(), apart->car);
+    m_painter.begin();
+    m_painter.showMark(car.x, car.y, map.solid);
 }
 
 // ---- the free camera ----
@@ -475,15 +492,20 @@ Hint Game::hintOfTrip(bool isWhole) const
     const Settings& settings = m_views.settings();
     const Settings::Foot& foot = settings.foot;
     const Hint::Press key = pressOf(foot.key), alt = pressOf(VK_MENU), shift = pressOf(VK_SHIFT);
+    const Hint::Row home{{pressOf(foot.home)}, "back to your car, at once"};
     Hint hint;
     if (!m_trip.isOnFoot()) {
-        hint.title = "Passenger";
+        const bool isAtWheel = m_trip.place() == Trip::Place::Wheel;
+        hint.title = isAtWheel ? "Another car" : "Passenger";
         if (m_trip.canHaveChauffeur())
             hint.rows.push_back({{pressOf(foot.chauffeur)}, m_trip.hasChauffeur() ? "send the driver away" : "call a driver"});
-        if (m_trip.canDrive())
-            hint.rows.push_back({{alt, key}, "take the wheel"});
-        hint.rows.push_back({{shift, key}, "another seat"});
+        if (isAtWheel || m_trip.canDrive())
+            hint.rows.push_back({{alt, key}, isAtWheel ? "let its driver drive" : "take the wheel"});
+        if (!isAtWheel)
+            hint.rows.push_back({{shift, key}, "another seat"});
         hint.rows.push_back({{key}, "get out"});
+        if (!m_trip.isInOwnCar())
+            hint.rows.push_back(home);
         return hint;
     }
     hint.title = "On foot";
@@ -499,6 +521,7 @@ Hint Game::hintOfTrip(bool isWhole) const
                                      Hint::Row{{pressOf(foot.sprints)}, "sprint"}, Hint::Row{{pressOf(foot.crouches)}, "crouch"}, Hint::Row{{pressOf(foot.jumps)}, "jump"},
                                      Hint::Row{{look}, "look around"}, Hint::Row{{pressOf(settings.key)}, "camera: from your eyes, close, far"}})
             hint.rows.push_back(row);
+        hint.rows.push_back(home);
         if (foot.carsStop && m_trip.hasComputers())
             hint.rows.push_back({{}, "Stand in the way of a car: it stops"});
     }
@@ -516,7 +539,7 @@ void Game::showHint()
         if (shown > 0)
             m_hint = hintOfFree(whole > 0);
     }
-    else if (m_isRace && !m_isFree && m_trip.place() != Trip::Place::Wheel && m_views.settings().foot.hint) {
+    else if (m_isRace && !m_isFree && (m_trip.place() != Trip::Place::Wheel || !m_trip.isInOwnCar()) && m_views.settings().foot.hint) {
         const std::chrono::duration<float> since(m_trip.seconds());
         const float whole = shownOf(since, m_trip.isOnFoot() ? kHintSeconds : kSeatSeconds);
         shown = m_trip.beside() ? std::max(whole, 1.0f) : whole;

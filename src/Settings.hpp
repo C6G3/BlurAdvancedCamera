@@ -70,11 +70,13 @@ struct Settings {
     struct Foot {
         int key = 'F';                                 ///< gets out and in. With Alt as a passenger, with Shift to another seat
         int chauffeur = 'G';                           ///< a computer drives his own car, or no longer, while he rides along
+        int home = 0x09;                               ///< Tab: from anywhere to the wheel of his own car
         std::array<int, 4> keys{'W', 'S', 'A', 'D'};   ///< ahead, back, left, right: the first four of Way
         int sprints = 0x10, crouches = 0x11, jumps = 0x20; ///< Shift, Ctrl, Space
         float walk = 2.0f, sprint = 6.5f, crouch = 1.2f; ///< metres per second
         bool mouseAlone = false; ///< the mouse looks around without its button there
         bool carsStop = true;    ///< the computer's, for somebody in their way
+        bool carOnMap = true;    ///< while he isn't in his own car, the map shows where it is
         bool hint = true;
     } foot;
 

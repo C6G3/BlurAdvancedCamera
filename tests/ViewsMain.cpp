@@ -5,11 +5,13 @@
 #include "Hint.hpp"
 #include "Input.hpp"
 #include "Keys.hpp"
+#include "Mark.hpp"
 #include "Settings.hpp"
 #include "Views.hpp"
 #include "Figures.hpp"
 #include "Walker.hpp"
 #include "game/Cameras.hpp"
+#include "game/Map.hpp"
 
 #include <array>
 #include <chrono>
@@ -560,6 +562,16 @@ void freeKeys()
     keys[place('A')] = keys[place(' ')] = keys[kArrowUp] = 0x80;
     input.hideKeys(keys.data(), keys.size());
     check(keys[place('A')] == 0 && keys[place(' ')] == 0 && keys[kArrowUp] != 0, "who walks keeps the keys for that");
+    const auto tabGetsThrough = [&](Input::For who) {
+        keys.fill(0);
+        input.hideKeys(keys.data(), keys.size());
+        input.setKeysFor(who);
+        keys[place(VK_TAB)] = 0x80;
+        input.hideKeys(keys.data(), keys.size());
+        return keys[place(VK_TAB)] != 0;
+    };
+    check(tabGetsThrough(Input::For::Car) && tabGetsThrough(Input::For::Passenger), "in his own car he looks back with Tab, as always");
+    check(!tabGetsThrough(Input::For::Foot) && !tabGetsThrough(Input::For::OtherCar), "... on foot and in another car it brings him home");
 
     bool all = true;
     for (int code = 1; code < 256; ++code)
@@ -860,6 +872,49 @@ void panel(const char* folder)
     }
 }
 
+/// The round map: where it shows a place, and what is drawn there. The numbers are from the game, at 1920 x 1080.
+void map(const char* folder)
+{
+    blur::DisplayCamera camera{};
+    camera.toPicture[0][0] = 1;
+    camera.toPicture[1][1] = 1.777f;
+    camera.toPicture[2][3] = 1;
+    camera.toPicture[3][3] = 42.65f;
+    blur::Map map{};
+    map.right = {-0.727f, 0.691f, 0};
+    map.up = {-0.691f, -0.727f, 0};
+    map.back = {0, 0, 1};
+    map.place = {29.365f, 16.441f, 0};
+    map.width = map.height = 10;
+    map.edge = 0.75f;
+    map.middle = {-113.346f, 1.83f, 1211.935f};
+    map.metres = 750;
+    const auto pixel = [&](const Vec3& world) {
+        const blur::OnPicture there = placeOn(map, camera, world);
+        return Vec3{(there.x + 1) * 960, (1 - there.y) * 540, 0};
+    };
+    const Vec3 middle = pixel(map.middle), car = pixel({-158.85f, 0.763f, 972.794f}), far_ = pixel({4000, 0, 900});
+    check(near(middle, {1620.9f, 170.1f, 0}, 0.5f) && near(car, {1680, 128, 0}, 2), "the map shows a place where the game does");
+    const Vec3 farther = pixel({8000, 0, 900 - (1211.935f - 900) * 0.968f});
+    check(near(length(far_ - middle), 84.4f, 0.3f) && near(far_, farther, 1.5f), "... and at its edge what is too far away");
+
+    const Drawing mark = drawCarMark(1), larger = drawCarMark(2);
+    const auto at = [](const Drawing& drawing, int x, int y) { return drawing.pixels[y * drawing.width + x]; };
+    check(mark.width == 28 && larger.width == 56 && at(mark, 0, 0) >> 24 == 0 && at(mark, 14, 14) >> 24 == 255, "the mark is a small tile with round corners");
+    bool even = true;
+    for (int y = 0; y < larger.height; ++y)
+        for (int x = 0; x < larger.width / 2; ++x)
+            even = even && at(larger, x, y) == at(larger, larger.width - 1 - x, y);
+    check(even && (at(larger, 28, 36) >> 8 & 255) > 230 && (at(larger, 28, 20) >> 8 & 255) < 60, "... with a car on it, and both its sides are the same");
+    if (folder == nullptr)
+        return;
+    for (const auto& [name, one] : {std::pair{"mark", &mark}, {"mark large", &larger}}) {
+        std::ofstream file(std::filesystem::path(folder) / std::format("{}.raw", name), std::ios::binary);
+        file << one->width << " " << one->height << "\n";
+        file.write(reinterpret_cast<const char*>(one->pixels.data()), static_cast<std::streamsize>(one->pixels.size() * 4));
+    }
+}
+
 void olderFile()
 {
     const std::string complete = "; Settings\n[Views]\nKey=C\n\n[Free]\n; It flies.\nKeys=W, S, A, D, E, Q\n; So fast.\nSpeed=8.0\n\n; About all cars.\n\n[Far]\nDistance=1.6\n\n; ---- The cars.\n";
@@ -918,10 +973,11 @@ void files()
     settings = file.load();
     check(settings.free.keys == std::array{0x26, 0x28, 0x25, 0x27, 0x21, 0x22} && settings.free.fast == 0x11 && settings.free.hud == 0x75, "... or others");
     check(near(settings.free.speed, 12.5f) && !settings.free.hint, "... and how fast it is");
-    check(settings.foot.key == 'F' && settings.foot.crouches == 0x11 && near(settings.foot.walk, 2), "walking has its keys");
-    file.create("[OnFoot]\nKey=G\nKeys=UP, DOWN, LEFT, RIGHT\nCrouch=C\nWalkSpeed=1.5\nMouseAlone=1\n");
+    check(settings.foot.key == 'F' && settings.foot.home == 0x09 && settings.foot.crouches == 0x11 && near(settings.foot.walk, 2) && settings.foot.carOnMap, "walking has its keys");
+    file.create("[OnFoot]\nKey=G\nKeys=UP, DOWN, LEFT, RIGHT\nCrouch=C\nWalkSpeed=1.5\nMouseAlone=1\nHome=H\nCarOnMap=0\n");
     settings = file.load();
-    check(settings.foot.key == 'G' && settings.foot.keys == std::array{0x26, 0x28, 0x25, 0x27} && settings.foot.crouches == 'C' && near(settings.foot.walk, 1.5f) && settings.foot.mouseAlone,
+    check(settings.foot.key == 'G' && settings.foot.keys == std::array{0x26, 0x28, 0x25, 0x27} && settings.foot.crouches == 'C' && near(settings.foot.walk, 1.5f) && settings.foot.mouseAlone
+              && settings.foot.home == 'H' && !settings.foot.carOnMap,
           "... or others");
     file.saveSpeed(20.04f);
     check(near(file.load().free.speed, 20), "how fast it was is saved");
@@ -957,6 +1013,7 @@ int main(int count, char** words)
     onFoot();
     walking(count > 1 ? words[1] : nullptr);
     panel(count > 1 ? words[1] : nullptr);
+    map(count > 1 ? words[1] : nullptr);
     olderFile();
     files();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);

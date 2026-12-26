@@ -30,6 +30,7 @@ public:
 
     Place place() const { return m_place; }
     bool isOnFoot() const { return m_place == Place::Foot; }
+    bool isInOwnCar() const { return m_place != Place::Foot && m_car == m_own; }
     /// He has got in or out in this picture, or was brought back.
     bool hasChanged() const { return m_changed; }
 
@@ -40,6 +41,13 @@ public:
     /// Where his eyes are in a car whose driver has his at `driver`, and whether that is the other side of it.
     Vec3 eyesFrom(const Vec3& driver) const { return m_place == Place::Seat ? onSeat(m_seat, driver) : driver; }
     bool isMirrored(const Vec3& driver) const { return m_place == Place::Seat && camera::isMirrored(m_seat, driver.x > 0); }
+
+    /// Where his own car is while he isn't in it, and how far he, or the car he sits in, is turned to the right from the way it points: radians.
+    struct Apart {
+        Vec3 car;
+        float turned;
+    };
+    std::optional<Apart> apart() const;
 
     /// A car he could get into, when he stands beside one.
     struct Beside {

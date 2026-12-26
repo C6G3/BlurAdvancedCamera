@@ -2,7 +2,8 @@
 // The panel that says which keys there are. It looks like the boxes the game shows in a race. Everything is worked out in memory;
 // Painter.cpp brings it to the screen.
 
-#include <cstdint>
+#include "Canvas.hpp"
+
 #include <string>
 #include <vector>
 
@@ -29,12 +30,6 @@ struct Hint {
     std::vector<Row> rows;
 
     friend bool operator==(const Hint&, const Hint&) = default;
-};
-
-/// The colours are already multiplied with how solid they are.
-struct Drawing {
-    int width = 0, height = 0;
-    std::vector<std::uint32_t> pixels; ///< alpha, red, green, blue, eight bits each
 };
 
 /// `scale` is how many pixels a pixel of a screen with 1080 lines gets.

@@ -9,94 +9,12 @@
 namespace camera {
 namespace {
 
-struct Colour {
-    float red = 0, green = 0, blue = 0;
-};
-
 // The game's own.
 constexpr Colour kBlue{0.18f, 0.64f, 1}, kWhite{0.93f, 1, 0.98f}, kNight{0.055f, 0.095f, 0.15f}, kDeepNight{0.02f, 0.05f, 0.1f};
 constexpr Colour kKeyTop{0.25f, 0.27f, 0.29f}, kKeyBottom{0.42f, 0.44f, 0.46f}, kKeyEdge{0.6f, 0.63f, 0.65f}, kBlack{0.04f, 0.05f, 0.06f};
 
 // Sizes on a screen with 1080 lines.
 constexpr float kTitleHigh = 34, kRowHigh = 32, kEnd = 9, kPadding = 18, kKeyHigh = 25, kBetweenKeys = 4, kBetweenColumns = 14, kFading = 46;
-
-Colour mixed(const Colour& a, const Colour& b, float share)
-{
-    return {a.red + (b.red - a.red) * share, a.green + (b.green - a.green) * share, a.blue + (b.blue - a.blue) * share};
-}
-
-/// 0 below `from`, 1 above `to`, and soft in between.
-float soft(float from, float to, float value)
-{
-    const float share = std::clamp((value - from) / (to - from), 0.0f, 1.0f);
-    return share * share * (3 - 2 * share);
-}
-
-struct Box {
-    float left, top, right, bottom;
-
-    Box larger(float by) const { return {left - by, top - by, right + by, bottom + by}; }
-};
-
-/// How far a point is from the edge of a box with round corners: less than 0 inside.
-float distance(const Box& box, float radius, float x, float y)
-{
-    const float halfWidth = (box.right - box.left) / 2, halfHeight = (box.bottom - box.top) / 2;
-    const float round = std::min({radius, halfWidth, halfHeight});
-    const float outsideX = std::abs(x - (box.left + box.right) / 2) - halfWidth + round;
-    const float outsideY = std::abs(y - (box.top + box.bottom) / 2) - halfHeight + round;
-    return std::hypot(std::max(outsideX, 0.0f), std::max(outsideY, 0.0f)) + std::min(std::max(outsideX, outsideY), 0.0f) - round;
-}
-
-class Canvas {
-public:
-    Canvas(float width, float height) : m_width(static_cast<int>(std::ceil(width))), m_height(static_cast<int>(std::ceil(height))), m_pixels(m_width * m_height) {}
-
-    /// Paints one colour over what is there. `cover` says for the middle of each pixel in `where` how much of it, 0 to 1.
-    template <class Cover, class Paint>
-    void paint(const Box& where, const Cover& cover, const Paint& paint)
-    {
-        const int right = std::min(m_width, static_cast<int>(std::ceil(where.right))), bottom = std::min(m_height, static_cast<int>(std::ceil(where.bottom)));
-        for (int row = std::max(0, static_cast<int>(where.top)); row < bottom; ++row)
-            for (int column = std::max(0, static_cast<int>(where.left)); column < right; ++column) {
-                const float x = static_cast<float>(column) + 0.5f, y = static_cast<float>(row) + 0.5f;
-                if (const float share = std::clamp(cover(x, y), 0.0f, 1.0f); share > 0)
-                    lay(m_pixels[row * m_width + column], paint(x, y), share);
-            }
-    }
-
-    void fill(const Box& box, float radius, const Colour& colour)
-    {
-        paint(box.larger(1), [&](float x, float y) { return 0.5f - distance(box, radius, x, y); }, [&](float, float) { return colour; });
-    }
-
-    Drawing finished() const
-    {
-        const auto byte = [](float value) { return static_cast<std::uint32_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255)); };
-        Drawing drawing{m_width, m_height, {}};
-        drawing.pixels.reserve(m_pixels.size());
-        for (const Pixel& pixel : m_pixels)
-            drawing.pixels.push_back(byte(pixel.solid) << 24 | byte(pixel.colour.red) << 16 | byte(pixel.colour.green) << 8 | byte(pixel.colour.blue));
-        return drawing;
-    }
-
-private:
-    struct Pixel {
-        Colour colour; ///< multiplied with `solid`
-        float solid = 0;
-    };
-
-    static void lay(Pixel& pixel, const Colour& colour, float share)
-    {
-        const float left = 1 - share;
-        pixel.colour = {colour.red * share + pixel.colour.red * left, colour.green * share + pixel.colour.green * left,
-                        colour.blue * share + pixel.colour.blue * left};
-        pixel.solid = share + pixel.solid * left;
-    }
-
-    int m_width, m_height;
-    std::vector<Pixel> m_pixels;
-};
 
 std::wstring wide(const std::string& text)
 {

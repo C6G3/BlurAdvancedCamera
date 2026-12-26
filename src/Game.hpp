@@ -9,6 +9,7 @@
 #include "Trip.hpp"
 #include "Views.hpp"
 #include "game/Cameras.hpp"
+#include "game/Map.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -54,6 +55,11 @@ public:
 
     /// Where the power-ups are at the bottom left of the screen: PowerUpDisplay::place.x.
     float sideOfPowerUps() const;
+
+    /// The game draws the round map of its display.
+    void onMap(const blur::Map& map);
+    /// Whoever walks sees less of the world there: otherwise he would hardly move.
+    bool isMapClose() const { return m_isRace && m_trip.isOnFoot() && m_views.settings().foot.carOnMap; }
 
     /// The player doesn't see what the game writes on the picture.
     bool hidesDisplays() const { return m_hidesDisplays; }

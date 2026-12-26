@@ -47,6 +47,9 @@ that camera's place. Everything the game does with a camera afterwards works on:
   his own keys into that message, and his own car hears meanwhile that its handbrake is on. In the same way a computer's car hears that
   it has to brake, when somebody on foot is in its way. The game puts a car that stands still back on the track, already rolling, so it
   isn't asked about those that wait. The displays stay those of the player's own car.
+- **The mark on the map** is laid over the finished picture as well. Whenever the game draws its round map, the plugin works out with the
+  numbers of that map where on the screen the player's car belongs. The arrow in the middle is the game's own: it stands for the player and
+  points where his car does, so the plugin turns it farther, to where he looks or where the car goes that he sits in.
 - **The places of the cameras** are in the ini: once for all cars, and in a section `[Car <number>]` for each car in which the
   player has moved one. BlurAddOns can write lines called `AddOn...` there for a car that brings its own; the player's lines
   come first.
@@ -63,9 +66,10 @@ With `Trace=1` under `[Views]` in the ini, the plugin writes once a second into 
 | `src/Figures` | who sits or stands where, other than the game has it, and what of a figure isn't shown |
 | `src/Game` | reads the cameras and the car out of the running game, and puts the picture back |
 | `src/Input`, `src/Keys` | the mouse and the keys, out of the messages that Windows sends to the game's window |
-| `src/Hint`, `src/Painter` | the panel with the keys of the free camera, and how it gets onto the picture |
+| `src/Hint`, `src/Mark` | the panel with the keys, and the mark of the car on the map: drawn in memory, with `src/Canvas` |
+| `src/Painter` | how both get onto the picture |
 | `src/Settings` | the ini |
-| `src/game` | the places in `Blur.exe` the plugin uses, and what the game's cameras look like in memory |
+| `src/game` | the places in `Blur.exe` the plugin uses, and what the game's cameras and its map look like in memory |
 | `src/Plugin` | the start, and the functions of the game it steps into |
 | `src/BlurAdvancedCamera.ini` | the settings as they are at first. They are inside the plugin, which writes them down when there are none. The licences are in there as well |
 | `tools` | `make_game_bytes.py` notes the first bytes of every function used; `get_loader.ps1` gets the ASI loader |

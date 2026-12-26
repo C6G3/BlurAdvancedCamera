@@ -282,6 +282,7 @@ Settings SettingsFile::load() const
 
     settings.foot.key = keyIn(L"OnFoot", L"Key", settings.foot.key);
     settings.foot.chauffeur = keyIn(L"OnFoot", L"Chauffeur", settings.foot.chauffeur);
+    settings.foot.home = keyIn(L"OnFoot", L"Home", settings.foot.home);
     keysIn(L"OnFoot", settings.foot.keys, "ahead, back, left, right");
     settings.foot.sprints = keyIn(L"OnFoot", L"Sprint", settings.foot.sprints);
     settings.foot.crouches = keyIn(L"OnFoot", L"Crouch", settings.foot.crouches);
@@ -290,6 +291,7 @@ Settings SettingsFile::load() const
     settings.foot.sprint = number(L"OnFoot", L"SprintSpeed", settings.foot.sprint, 0.5f, 12);
     settings.foot.mouseAlone = yes(L"OnFoot", L"MouseAlone", settings.foot.mouseAlone);
     settings.foot.carsStop = yes(L"OnFoot", L"CarsStop", settings.foot.carsStop);
+    settings.foot.carOnMap = yes(L"OnFoot", L"CarOnMap", settings.foot.carOnMap);
     settings.foot.hint = yes(L"OnFoot", L"Hint", settings.foot.hint);
 
     settings.trace = yes(L"Views", L"Trace", settings.trace);

@@ -33,6 +33,8 @@ void(__fastcall* g_pollKeyboard)(char*, void*) = nullptr;
 bool(__fastcall* g_tellCar)(const blur::Vehicle*, void*, const blur::Message*) = nullptr;
 void(__fastcall* g_lookAfterCar)(blur::Rescue*, void*) = nullptr;
 void(__fastcall* g_moveDrivers)(void*, void*, float) = nullptr;
+void(__fastcall* g_moveMap)(blur::Map*, void*) = nullptr;
+void(__fastcall* g_drawMap)(blur::Map*, void*) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on with its own cameras.
 template <class Callable>
@@ -109,6 +111,20 @@ void __fastcall onMoveDrivers(void* drivers, void* unused, float seconds)
 {
     carefully("The picture", [&] { g_game->onDrivers(); });
     g_moveDrivers(drivers, unused, seconds);
+}
+
+void __fastcall onMoveMap(blur::Map* map, void* unused)
+{
+    const bool shows = map->showsMoreAtSpeed;
+    map->showsMoreAtSpeed = shows && !(g_game != nullptr && g_game->isMapClose());
+    g_moveMap(map, unused);
+    map->showsMoreAtSpeed = shows;
+}
+
+void __fastcall onDrawMap(blur::Map* map, void* unused)
+{
+    g_drawMap(map, unused);
+    carefully("The map", [&] { g_game->onMap(*map); });
 }
 
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
@@ -227,6 +243,8 @@ void start()
         && camera::hook(blur::address::kTellCar, &onTellCar, g_tellCar)
         && camera::hook(blur::address::kLookAfterCar, &onLookAfterCar, g_lookAfterCar)
         && camera::hook(blur::address::kMoveDrivers, &onMoveDrivers, g_moveDrivers)
+        && camera::hook(blur::address::kMoveMap, &onMoveMap, g_moveMap)
+        && camera::hook(blur::address::kDrawMap, &onDrawMap, g_drawMap)
         && camera::hook(blur::address::kEveryPicture, &onEveryPicture, g_everyPicture)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");

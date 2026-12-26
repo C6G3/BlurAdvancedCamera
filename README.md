@@ -31,7 +31,7 @@ stays where you turned it. **A click with the mouse wheel** looks ahead again at
 What you change is kept for this car, also for the next start. All other cars stay as they are, so you can find the right
 place in each of them once.
 
-In the car, your power-ups are at the bottom left. Looking back (TAB) shows what is behind the car, as always. Of the driver
+In the car, your power-ups are at the bottom left. Looking back (Tab) shows what is behind the car, as always. Of the driver
 you see his arms and his body; his head is left out, because that is where you sit. In the settings you can choose what is
 shown of him.
 
@@ -83,11 +83,17 @@ car it is far behind you.
 | C | the camera: from your eyes, close, far |
 | F beside a car | get in and drive |
 | Alt and F beside a car | get in as a passenger |
+| Tab | back to the wheel of your own car at once, from anywhere |
 
 **You can get into every car close by**, not only into your own. In one of the computer's you take the wheel, and its driver moves over to
 the other seat. They race on, of course, so **stand in the way of one, and it stops for you**; it waits as long as you are beside it. Step out
 in time, though: at full speed a car needs a long way to stop, and whoever gets hit is on the ground for a moment. So is whoever jumps out
 at full speed.
+
+**Where is my car?** While you aren't in it, the round map shows it as a small tile with a car, at the edge when it is far away.
+The arrow in the middle is you, and while you walk the map shows less of the world, so that you see how close you are.
+
+![On the way back to the car, and the same map large](docs/map.jpg)
 
 **As a passenger** you sit on the other seat in front:
 
@@ -97,6 +103,7 @@ at full speed.
 | Alt and F | take the wheel, also on the way |
 | Shift and F | another seat |
 | F | get out |
+| Tab | in another car: back to the wheel of your own |
 
 A driver whom you have called races for you: his place, his fans and his power-ups count as yours. Without one, your car just stands there,
 and you can take a break.
@@ -126,8 +133,8 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 
 Open `[game folder]\scripts\BlurAdvancedCamera.ini` with any text editor. Every line is explained in there: another key instead of
 C, the views and their order, which button of the mouse looks around and how fast, how far away the cameras are, how wide you
-see in the car, what you see of the driver, the keys for flying and for walking, whether cars stop for you, and whether the button on
-your controller steps through the new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
+see in the car, what you see of the driver, the keys for flying and for walking, whether cars stop for you, whether the map shows your
+car, and whether the button on your controller steps through the new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
 
 At its end the plugin writes the cars in which you have moved a camera, each with its name. Delete such a part, and the
 cameras of this car are back where they were. Delete the whole file, and at the next start everything is as it was at first.

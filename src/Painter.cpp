@@ -2,6 +2,7 @@
 
 #include "Hook.hpp"
 #include "Log.hpp"
+#include "Mark.hpp"
 #include "game/Addresses.hpp"
 
 #include <algorithm>
@@ -16,6 +17,7 @@ namespace {
 // Where the panel is on a screen with 1080 lines: under the boxes with the position, and as far from the edge.
 constexpr float kLeft = 145, kTop = 392;
 constexpr DWORD kPatience = 250; ///< milliseconds without news: then nothing of it is true any more
+constexpr int kMarkLasts = 3;    ///< pictures: the map is drawn in every one, so without news it isn't there any more
 
 Painter* g_painter = nullptr;
 
@@ -104,7 +106,7 @@ void Painter::begin()
     if (SUCCEEDED(device->GetSwapChain(0, chain.put())))
         drawing = hook(virtualFunction(chain.get(), 3), &onPresentChain, g_presentChain) && drawing;
     if (!drawing)
-        warning("The plugin can't draw on the game's picture, so it can't show the keys of the free camera there.");
+        warning("The plugin can't draw on the game's picture, so it can't show the keys there, nor your car on the map.");
 }
 
 void Painter::show(const Hint& hint, float solid)
@@ -116,34 +118,52 @@ void Painter::show(const Hint& hint, float solid)
     m_time = GetTickCount();
 }
 
+void Painter::showMark(float x, float y, float solid)
+{
+    const std::lock_guard lock(m_mutex);
+    m_mark = {x, y, solid, 0};
+}
+
 void Painter::onReset()
 {
     const std::lock_guard lock(m_mutex);
-    forgetTexture();
+    forgetAll();
 }
 
-void Painter::forgetTexture()
+void Painter::forgetAll()
 {
-    if (IDirect3DTexture9* const texture = std::exchange(m_texture, nullptr))
-        texture->Release();
+    m_panel.forget();
+    m_tile.forget();
 }
 
 void Painter::onPresent(IDirect3DDevice9& device)
 {
     const std::lock_guard lock(m_mutex);
-    if (m_failed || m_solid <= 0 || GetTickCount() - m_time > kPatience || device.TestCooperativeLevel() != D3D_OK)
+    const bool hasPanel = m_solid > 0 && GetTickCount() - m_time <= kPatience;
+    const bool hasMark = m_mark.solid > 0 && ++m_mark.age <= kMarkLasts;
+    if (m_failed || (!hasPanel && !hasMark) || device.TestCooperativeLevel() != D3D_OK)
         return;
-    if (&device != m_device) { // the game made itself a new one
-        forgetTexture();
-        m_device = &device;
-    }
     Com<IDirect3DSurface9> picture;
     D3DSURFACE_DESC size{};
     if (FAILED(device.GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, picture.put())) || FAILED(picture->GetDesc(&size)))
         return;
-    const auto height = static_cast<float>(size.Height);
-    if (!prepare(device, height / 1080))
+    const auto width = static_cast<float>(size.Width), height = static_cast<float>(size.Height);
+    if (&device != m_device || height / 1080 != m_scale) { // the game made itself a new one, or has another size now
+        forgetAll();
+        m_device = &device;
+        m_scale = height / 1080;
+    }
+    if (hasPanel && !(m_drawn == m_hint)) {
+        m_panel.forget();
+        m_drawn = m_hint;
+    }
+    const bool isReady = (!hasPanel || m_panel.prepare(device, [this] { return camera::draw(m_drawn, m_scale); }))
+                      && (!hasMark || m_tile.prepare(device, [this] { return drawCarMark(m_scale); }));
+    if (!isReady) {
+        m_failed = true;
+        warning("Direct3D has no room for the panel with the keys, or for the mark on the map.");
         return;
+    }
 
     // Whatever the game was drawing on last: afterwards everything is as it was.
     Com<IDirect3DStateBlock9> state;
@@ -152,47 +172,59 @@ void Painter::onPresent(IDirect3DDevice9& device)
         return;
     device.GetRenderTarget(0, oldTarget.put());
     device.GetDepthStencilSurface(oldDepth.put());
-    draw(device, *picture.get(), height);
+    draw(device, *picture.get(), width, height, hasPanel, hasMark);
     device.SetRenderTarget(0, oldTarget.get());
     device.SetDepthStencilSurface(oldDepth.get());
     state->Apply();
 }
 
-/// The panel as a texture, drawn anew when something else stands on it.
-bool Painter::prepare(IDirect3DDevice9& device, float scale)
+bool Painter::Sprite::prepare(IDirect3DDevice9& device, const std::function<Drawing()>& draw)
 {
-    if (m_texture != nullptr && m_drawn == m_hint && m_scale == scale)
+    if (m_texture != nullptr)
         return true;
-    forgetTexture();
-    const Drawing drawing = camera::draw(m_hint, scale);
+    const Drawing drawing = draw();
     const auto width = static_cast<UINT>(drawing.width), height = static_cast<UINT>(drawing.height);
     const bool made = SUCCEEDED(device.CreateTexture(width, height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_texture, nullptr))
                    || SUCCEEDED(device.CreateTexture(width, height, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &m_texture, nullptr));
     D3DLOCKED_RECT target{};
-    if (!made || FAILED(m_texture->LockRect(0, &target, nullptr, 0))) {
-        m_failed = true;
-        warning("Direct3D has no room for the panel with the keys of the free camera ({} x {}).", width, height);
+    if (!made || FAILED(m_texture->LockRect(0, &target, nullptr, 0)))
         return false;
-    }
     for (UINT row = 0; row < height; ++row)
         std::memcpy(static_cast<char*>(target.pBits) + row * target.Pitch, drawing.pixels.data() + row * width, width * sizeof(std::uint32_t));
     m_texture->UnlockRect(0);
-    m_drawn = m_hint;
-    m_scale = scale;
-    m_width = drawing.width;
-    m_height = drawing.height;
+    m_width = static_cast<float>(width);
+    m_height = static_cast<float>(height);
     return true;
 }
 
-void Painter::draw(IDirect3DDevice9& device, IDirect3DSurface9& picture, float height)
+void Painter::Sprite::forget()
+{
+    if (IDirect3DTexture9* const texture = std::exchange(m_texture, nullptr))
+        texture->Release();
+}
+
+void Painter::Sprite::lay(IDirect3DDevice9& device, float left, float top, float solid) const
+{
+    struct Corner {
+        float x, y, z, w;
+        D3DCOLOR colour;
+        float u, v;
+    };
+    const auto share = static_cast<DWORD>(std::lround(std::clamp(solid, 0.0f, 1.0f) * 255));
+    const D3DCOLOR colour = D3DCOLOR_ARGB(share, share, share, share);
+    const float x0 = left - 0.5f, y0 = top - 0.5f, x1 = x0 + m_width, y1 = y0 + m_height; // a pixel's middle is at a whole number here
+    const Corner fan[] = {{x0, y0, 0, 1, colour, 0, 0}, {x1, y0, 0, 1, colour, 1, 0}, {x1, y1, 0, 1, colour, 1, 1}, {x0, y1, 0, 1, colour, 0, 1}};
+    device.SetTexture(0, m_texture);
+    device.DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 2, fan, sizeof(Corner));
+}
+
+void Painter::draw(IDirect3DDevice9& device, IDirect3DSurface9& picture, float width, float height, bool hasPanel, bool hasMark) const
 {
     device.SetRenderTarget(0, &picture);
     device.SetDepthStencilSurface(nullptr);
     const bool ownScene = SUCCEEDED(device.BeginScene());
 
-    D3DSURFACE_DESC size{};
-    picture.GetDesc(&size);
-    const D3DVIEWPORT9 whole{0, 0, size.Width, size.Height, 0, 1};
+    const D3DVIEWPORT9 whole{0, 0, static_cast<DWORD>(width), static_cast<DWORD>(height), 0, 1};
     device.SetViewport(&whole);
     device.SetVertexShader(nullptr);
     device.SetPixelShader(nullptr);
@@ -213,25 +245,16 @@ void Painter::draw(IDirect3DDevice9& device, IDirect3DSurface9& picture, float h
         device.SetTextureStageState(0, name, value);
     device.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
     device.SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-    constexpr std::pair<D3DSAMPLERSTATETYPE, DWORD> kSampler[] = {
-        {D3DSAMP_MINFILTER, D3DTEXF_POINT}, {D3DSAMP_MAGFILTER, D3DTEXF_POINT}, {D3DSAMP_MIPFILTER, D3DTEXF_NONE},
+    constexpr std::pair<D3DSAMPLERSTATETYPE, DWORD> kSampler[] = { // on whole pixels everything stays as sharp as it is
+        {D3DSAMP_MINFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPFILTER, D3DTEXF_NONE},
         {D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP}, {D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP}, {D3DSAMP_SRGBTEXTURE, FALSE}};
     for (const auto& [name, value] : kSampler)
         device.SetSamplerState(0, name, value);
 
-    struct Corner {
-        float x, y, z, w;
-        D3DCOLOR colour;
-        float u, v;
-    };
-    const auto solid = static_cast<DWORD>(std::lround(std::clamp(m_solid, 0.0f, 1.0f) * 255));
-    const D3DCOLOR colour = D3DCOLOR_ARGB(solid, solid, solid, solid);
-    const float unit = height / 1080;
-    const float left = std::round(kLeft * unit) - 0.5f, top = std::round(kTop * unit) - 0.5f; // a pixel's middle is at a whole number here
-    const float right = left + static_cast<float>(m_width), bottom = top + static_cast<float>(m_height);
-    const Corner fan[] = {{left, top, 0, 1, colour, 0, 0}, {right, top, 0, 1, colour, 1, 0}, {right, bottom, 0, 1, colour, 1, 1}, {left, bottom, 0, 1, colour, 0, 1}};
-    device.SetTexture(0, m_texture);
-    device.DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 2, fan, sizeof(Corner));
+    if (hasMark)
+        m_tile.lay(device, (m_mark.x + 1) / 2 * width - m_tile.width() / 2, (1 - m_mark.y) / 2 * height - m_tile.height() / 2, m_mark.solid);
+    if (hasPanel)
+        m_panel.lay(device, std::round(kLeft * m_scale), std::round(kTop * m_scale), m_solid);
     if (ownScene)
         device.EndScene();
 }

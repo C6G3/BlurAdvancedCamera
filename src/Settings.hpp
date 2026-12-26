@@ -5,8 +5,8 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -41,30 +41,47 @@ struct Settings {
         float height;   ///< metres higher than that
     };
     Behind far_{1.6f, 0.15f};
-    Behind close{0.68f, 0};
+    Behind close{0.74f, 0};
 
     struct Interior {
         float fieldOfView = 70; ///< degrees
-        Vec3 head;              ///< metres the driver's head is moved by: right, up, forward. For all cars
-        std::map<std::uint32_t, Vec3> heads; ///< the same for one car each, by its number
+        Vec3 head;              ///< metres the driver's head is moved by: right, up, forward
     } interior;
 
     bool trace = false; ///< write once a second to the log where everything is
 };
 
-/// Reads the ini next to the plugin, and writes back what the player changes while he plays.
+/// Where the cameras are in one car. What isn't set is as in every car.
+struct Places {
+    std::optional<Vec3> interior; ///< as Settings::Interior::head
+    std::optional<Settings::Behind> far_, close;
+};
+
+/// Reads the ini next to the plugin, and writes back what the player changes while he plays. The file has a section for
+/// every car whose cameras were moved, by the number of the car:
+///
+///   [Car 1824408423]
+///   Name=chiron                        so that one knows which it is
+///   Interior=0.000 0.050 0.120         the player has moved his head there
+///   AddOnInterior=0.000 0.000 0.080    BlurAddOns writes these: the car is an add-on, and this came with it
 class SettingsFile {
 public:
     explicit SettingsFile(const std::filesystem::path& pluginFile);
 
     Settings load() const;
-
     void saveLast(View view) const;
-    void saveBehind(View view, const Settings::Behind& behind) const;
-    void saveHead(std::uint32_t car, const std::optional<Vec3>& head) const;
+
+    struct Car {
+        Places own;   ///< what the player has changed
+        Places addOn; ///< what came with the car
+    };
+    Car loadCar(std::uint32_t number) const;
+    /// Writes down where the player wants the camera of a view in this car. When `own` doesn't say, it goes back to where it was.
+    void saveCar(std::uint32_t number, std::string_view name, View view, const Places& own) const;
 
 private:
-    void write(const wchar_t* section, const std::wstring& key, const std::wstring* value) const;
+    std::wstring read(const std::wstring& section, const wchar_t* key) const;
+    void write(const std::wstring& section, const wchar_t* key, const std::wstring* value) const;
 
     std::wstring m_file;
 };

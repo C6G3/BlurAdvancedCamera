@@ -8,23 +8,20 @@ namespace {
 using namespace std::chrono_literals;
 
 /// The driver's figure sits 0.4 m beside the point the car gives for him. Its head turns 0.73 m above that and 0.22 m behind
-/// it (the pose neutral_base of the game); the eyes are a little higher and further ahead.
+/// it (the pose neutral_base of the game); the eyes are higher and further ahead.
 constexpr float kHeadSide = 0.398f;
-constexpr float kEyesUp = 0.83f, kEyesForward = -0.12f;
+constexpr float kEyesUp = 0.83f, kEyesForward = -0.05f;
 
 constexpr float kNearInside = 0.04f; ///< in the car, things may be this near
 constexpr auto kPause = 1s;          ///< no picture for so long: there was a menu, and the key and the mouse were meant for that
 
 Pose poseOf(const blur::Camera& camera) { return {camera.position, axesOf(camera.turn), camera.fieldOfView}; }
 
-std::optional<Vec3> eyesOf(std::uint32_t number)
+Vec3 eyesOf(const blur::CarRecord& car)
 {
-    const blur::CarRecord* car = blur::recordOf(number);
-    if (car == nullptr)
-        return std::nullopt;
-    const float wheel = car->steeringWheel.x; // a few cars don't say where it is
-    const float side = std::abs(wheel) > 0.1f ? wheel : car->rightHandDrive ? kHeadSide : -kHeadSide;
-    return car->driver + Vec3{side, kEyesUp, kEyesForward};
+    const float wheel = car.steeringWheel.x; // a few cars don't say where it is
+    const float side = std::abs(wheel) > 0.1f ? wheel : car.rightHandDrive ? kHeadSide : -kHeadSide;
+    return car.driver + Vec3{side, kEyesUp, kEyesForward};
 }
 
 } // namespace
@@ -35,24 +32,15 @@ Game::Game(const SettingsFile& file)
 {
 }
 
-void Game::save() const
+/// The player has another car, or a race begins. The file is read again for it: BlurAddOns may have written there meanwhile.
+void Game::meetCar()
 {
-    const Settings& settings = m_views.settings();
-    switch (m_views.view()) {
-    case View::Interior: {
-        const auto own = settings.interior.heads.find(m_number);
-        m_file.saveHead(m_number, own != settings.interior.heads.end() ? std::optional(own->second) : std::nullopt);
-        break;
-    }
-    case View::Far:
-        m_file.saveBehind(View::Far, settings.far_);
-        break;
-    case View::Close:
-        m_file.saveBehind(View::Close, settings.close);
-        break;
-    default:
-        break;
-    }
+    m_number = m_vehicle->number;
+    const blur::CarRecord* record = blur::recordOf(m_number);
+    m_eyes = record != nullptr ? std::optional(eyesOf(*record)) : std::nullopt;
+    m_name = record != nullptr && record->picture != nullptr ? record->picture : "";
+    const SettingsFile::Car car = m_file.loadCar(m_number);
+    m_views.setCar(car.own, car.addOn);
 }
 
 /// The view has changed from `before`. The game doesn't draw the player's car while it shows its camera on the bonnet, so
@@ -80,7 +68,7 @@ void Game::readKey(const Input::News& news, bool playerDrives)
     if (m_moving && news.rightButton)
         m_views.moveBack();
     if (wasMoving && !m_moving)
-        save();
+        m_file.saveCar(m_number, m_name, m_views.view(), m_views.own());
     if (!playerDrives)
         return;
     // The game's own camera can't be moved, so there it doesn't matter how long the key was down.
@@ -109,6 +97,23 @@ bool Game::onCameraButton(blur::Feed& feed)
     return true;
 }
 
+void Game::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    m_window = window;
+    m_input.hear(message, wParam, lParam);
+}
+
+float Game::sideOfPowerUps() const
+{
+    // Measured in the game, in its own unit: from the middle of the screen to its upper edge, and to the left end of the icons.
+    constexpr float kHalfHeight = 22.5f, kHalfIcons = 8.5f;
+    constexpr float kMargin = 0.85f; // the other displays begin at this share of the way to the edge
+    RECT size{};
+    const bool known = GetClientRect(m_window, &size) && size.bottom > 0;
+    const float shape = known ? static_cast<float>(size.right) / static_cast<float>(size.bottom) : 16.0f / 9;
+    return kHalfIcons - kMargin * kHalfHeight * shape;
+}
+
 void Game::onCameras(blur::Cameras& cameras, float seconds)
 {
     blur::Feed* feed = cameras.playerCount > 0 && cameras.players != nullptr ? cameras.players[0].feed : nullptr;
@@ -118,13 +123,13 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
         m_feed = nullptr;
         m_vehicle = nullptr;
         m_inside = m_tailHidden = false;
+        m_driver = nullptr;
         return;
     }
     if (feed != m_feed || vehicle != m_vehicle || vehicle->number != m_number) { // another race, or another car
         m_feed = feed;
         m_vehicle = vehicle;
-        m_number = vehicle->number;
-        m_eyes = eyesOf(m_number);
+        meetCar();
         m_gameView = feed->view;
         m_views.startOver();
         if (m_views.view() != View::Normal && feed->view != 0)
@@ -152,7 +157,6 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     now.stickRight = feed->stickRight;
     now.stickAhead = feed->stickAhead;
     now.playerDrives = playerDrives;
-    now.car.number = m_number;
     now.car.position = vehicle->position;
     now.car.axes = {vehicle->right, vehicle->up, vehicle->forward};
     now.car.eyes = m_eyes;
@@ -177,6 +181,7 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     m_lastPose = result.pose;
     m_inside = result.inside;
     m_tailHidden = result.tailHidden;
+    m_driver = result.inside ? blur::driverOf(*vehicle) : nullptr;
     if (m_views.settings().trace)
         trace(*feed, *vehicle, result);
 }

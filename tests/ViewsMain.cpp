@@ -32,7 +32,6 @@ Moment momentOf(const Axes& axes = {}, const Vec3& place = {120, 8, -40})
     Moment now;
     now.seconds = 1.0f / 60;
     now.playerDrives = true;
-    now.car.number = 7;
     now.car.position = place;
     now.car.axes = axes;
     now.car.speed = 30;
@@ -153,7 +152,7 @@ void farAndClose()
     check(distance > 1.5f * usual && distance < 1.8f * usual, "far is about 1.6 times as far away");
     views.show(View::Close);
     const float closer = length(after(views, now, 1).pose.position - middle);
-    check(closer > 0.6f * usual && closer < 0.75f * usual, "close is about 0.7 times as far away");
+    check(closer > 0.65f * usual && closer < 0.85f * usual, "close is about 0.7 times as far away");
     check(views.update(now).tailHidden && !views.update(now).inside, "there the car's tail may be out of the picture");
 
     views.show(View::Far);
@@ -166,11 +165,12 @@ void farAndClose()
     }
     check(jump < 0.6f, "from close to far the camera glides");
 
-    const float before = views.settings().far_.distance;
     views.move(0, 200, 5);
-    check(views.settings().far_.distance < before && views.settings().far_.height > 0.15f, "holding the key, the mouse brings the camera closer and the wheel lifts it");
+    check(views.own().far_ && views.own().far_->distance < settings.far_.distance && views.own().far_->height > settings.far_.height,
+          "holding the key, the mouse brings the camera closer and the wheel lifts it");
+    check(!views.own().close && !views.own().interior, "... of this view only");
     views.moveBack();
-    check(near(views.settings().far_.distance, before), "the right button undoes that");
+    check(!views.own().far_ && near(length(after(views, now, 1).pose.position - middle), distance, 0.01f), "the right button undoes that");
 }
 
 void walls()
@@ -260,12 +260,19 @@ void interior()
     window.stickRight = 1;
     check(now.car.axes.toLocal(after(views, window, 1).pose.axes.forward).x > 0.95f, "the controller's stick to the right looks out of the window");
 
+    const auto moved = [&] { return now.car.axes.toLocal(after(views, now, 1).pose.position - now.car.position) - *now.car.eyes; };
     views.move(50, -100, 2);
-    const Vec3 moved = now.car.axes.toLocal(after(views, now, 6).pose.position - now.car.position) - *now.car.eyes;
-    check(near(moved, {0.1f, 0.04f, -0.2f}), "holding the key, the mouse moves the driver's head");
-    Moment other = now;
-    other.car.number = 8;
-    check(near(now.car.axes.toLocal(after(views, other, 1).pose.position - now.car.position), *now.car.eyes), "... in this car only");
+    check(near(moved(), {0.1f, 0.04f, -0.2f}), "holding the key, the mouse moves the driver's head");
+    views.setCar({}, {});
+    check(near(moved(), {}), "... in this car only");
+    views.setCar({}, {.interior = Vec3{0, 0.05f, 0.1f}});
+    check(near(moved(), {0, 0.05f, 0.1f}), "a car can bring its own place for the driver's head");
+    views.move(0, 50, 0);
+    check(near(moved(), {0, 0.05f, 0.2f}), "from there the player moves it on");
+    views.moveBack();
+    check(near(moved(), {0, 0.05f, 0.1f}), "... and the right button goes back there");
+    views.setCar({.interior = Vec3{0.2f, 0, 0}}, {.interior = Vec3{0, 0.05f, 0.1f}});
+    check(near(moved(), {0.2f, 0, 0}), "what the player wants comes first");
 
     Moment scene = now;
     scene.playerDrives = false;
@@ -294,20 +301,33 @@ void files()
 {
     const std::filesystem::path plugin = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest.asi";
     const std::filesystem::path ini = std::filesystem::path(plugin).replace_extension(".ini");
-    std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nSensitivity=2.5\nReturnAfter=abc\n[Seats]\n42=0.1 -0.05 0.2\n";
+    std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nSensitivity=2.5\nReturnAfter=abc\n"
+                          "[Car 42]\nInterior=0.1 -0.05 0.2\nAddOnFar=1.3 0.4\nFar=nan 1\n";
     const SettingsFile file(plugin);
     Settings settings = file.load();
     check(settings.key == 0x78, "the key is read");
     check(settings.order == std::vector{View::Far, View::Interior} && settings.last == View::Interior, "the order is read, without what isn't a view");
     check(near(settings.mouse.sensitivity, 2.5f) && near(settings.mouse.returnAfter, 2), "numbers are read, and nonsense keeps the default");
-    check(near(settings.interior.heads[42], {0.1f, -0.05f, 0.2f}), "the seat of a car is read");
-    file.saveHead(1824408423, Vec3{0.01f, 0.02f, -0.03f});
-    file.saveHead(42, std::nullopt);
-    file.saveBehind(View::Close, {0.5f, 0.25f});
+    SettingsFile::Car car = file.loadCar(42);
+    check(car.own.interior && near(*car.own.interior, {0.1f, -0.05f, 0.2f}) && !car.own.far_, "the places in a car are read, without what isn't a number");
+    check(car.addOn.far_ && near(car.addOn.far_->distance, 1.3f) && !car.addOn.interior, "... and those that came with it");
+    file.saveCar(1824408423, "chiron", View::Interior, {.interior = Vec3{0.01f, 0.02f, -0.03f}});
+    file.saveCar(1824408423, "chiron", View::Close, {.close = Settings::Behind{0.5f, 0.25f}});
+    car = file.loadCar(1824408423);
+    check(car.own.interior && near(*car.own.interior, {0.01f, 0.02f, -0.03f}) && car.own.close && near(car.own.close->distance, 0.5f), "moved cameras are saved");
+    const auto textOf = [&ini] {
+        std::ifstream stream(ini);
+        return std::string(std::istreambuf_iterator<char>(stream), {});
+    };
+    check(textOf().find("Name=chiron") != std::string::npos, "... with the name of the car");
+    file.saveCar(1824408423, "chiron", View::Interior, {});
+    file.saveCar(1824408423, "chiron", View::Close, {});
+    check(textOf().find("1824408423") == std::string::npos, "back where they were, nothing of the car is left in the file");
+    file.saveCar(42, "other", View::Interior, {});
+    check(file.loadCar(42).addOn.far_ && !file.loadCar(42).own.interior, "... but what came with a car stays");
     file.saveLast(View::Far);
     settings = file.load();
-    check(near(settings.interior.heads[1824408423], {0.01f, 0.02f, -0.03f}) && !settings.interior.heads.contains(42), "a moved head is saved, and forgotten again");
-    check(near(settings.close.distance, 0.5f) && near(settings.close.height, 0.25f) && settings.last == View::Far, "a moved camera and the last view are saved");
+    check(settings.last == View::Far, "the last view is saved");
     std::filesystem::remove(ini);
     settings = file.load();
     check(settings.key == 'C' && settings.order.size() == 4 && near(settings.far_.distance, 1.6f), "without the file everything has its default");

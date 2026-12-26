@@ -17,7 +17,6 @@ struct Pose {
 };
 
 struct Car {
-    std::uint32_t number = 0; ///< which car it is
     Vec3 position;
     Axes axes;
     float speed = 0; ///< metres per second
@@ -60,16 +59,22 @@ public:
 
     /// The mouse was moved: steps to the right, and away from the player.
     void look(float right, float ahead);
-    /// The same while the player moves the camera itself. The wheel moves it up and down.
+
+    /// The player drives another car: where he wants the cameras in it, and where they are without him.
+    void setCar(const Places& own, const Places& addOn);
+    /// The mouse was moved while the player moves the camera itself. The wheel moves it up and down.
     void move(float right, float ahead, float wheel);
     /// Undoes `move` for this view.
     void moveBack();
+    const Places& own() const { return m_own; }
 
     const Settings& settings() const { return m_settings; }
 
     Result update(const Moment& now);
 
 private:
+    Vec3 head() const;
+    Settings::Behind behind(View view) const;
     Pose poseOf(View view, const Moment& now, float& share);
     Pose inside(const Moment& now) const;
     Pose around(const Moment& now, const Pose& base, const Settings::Behind& behind, float& share);
@@ -78,6 +83,7 @@ private:
 
     Settings m_settings;
     FreeWay m_freeWay;
+    Places m_own, m_addOn; ///< of this car
 
     View m_view = View::Normal; ///< what the player has chosen
     std::size_t m_place;        ///< where it stands in the order
@@ -92,7 +98,6 @@ private:
     float m_still = 0; ///< seconds since the mouse was moved
     float m_free = 1;  ///< share of the way to the camera that no wall takes
     float m_freeBefore = 1; ///< the same for the view it comes from
-    std::uint32_t m_car = 0;
 };
 
 } // namespace camera

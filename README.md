@@ -2,6 +2,8 @@
 
 More views on your car in Blur (2010, PC), and looking around with the mouse. No file of the game is changed.
 
+![From the driver's seat, around the car at speed, the game's own view, and close up](docs/views.jpg)
+
 ## The views
 
 In a race, **C** shows the next view:
@@ -23,7 +25,10 @@ moving it, the view goes back to the front after two seconds of driving. In a st
 | mouse wheel | up, down | up, down |
 | right mouse button | everything back | everything back |
 
-What you change is kept, also for the next start. In the car each car has its own place, so every driver can sit right.
+What you change is kept for this car, also for the next start. All other cars stay as they are, so you can find the right
+place in each of them once.
+
+In the car, your power-ups are at the bottom left. Looking back (TAB) shows what is behind the car, as always.
 
 The game's own button for the camera (V, or the one on your controller) goes back to the game's own camera. There it changes
 between the camera behind the car and the one on the bonnet, as always.
@@ -49,6 +54,9 @@ You need version 1.2 of Blur. To take the plugin out again, delete the two files
 Open `[game folder]\scripts\BlurAdvancedCamera.ini` with any text editor while the game is closed. Every line is explained in
 there: another key instead of C, the views and their order, how fast the mouse turns the view, how far away the cameras are,
 how wide you see in the car, and whether the button on your controller steps through the new views, too.
+
+At its end the plugin writes the cars in which you have moved a camera, each with its name. Delete such a part, and the
+cameras of this car are back where they were.
 
 ## If something is wrong
 

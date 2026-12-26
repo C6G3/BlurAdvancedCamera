@@ -69,36 +69,42 @@ void Views::look(float right, float ahead)
     m_still = 0;
 }
 
+void Views::setCar(const Places& own, const Places& addOn)
+{
+    m_own = own;
+    m_addOn = addOn;
+}
+
+/// Metres the driver's head is moved by in this car.
+Vec3 Views::head() const { return m_own.interior.value_or(m_addOn.interior.value_or(m_settings.interior.head)); }
+
+Settings::Behind Views::behind(View view) const
+{
+    return view == View::Far ? m_own.far_.value_or(m_addOn.far_.value_or(m_settings.far_)) : m_own.close.value_or(m_addOn.close.value_or(m_settings.close));
+}
+
 void Views::move(float right, float ahead, float wheel)
 {
-    switch (m_view) {
-    case View::Interior: {
-        Vec3& head = m_settings.interior.heads[m_car];
-        head = head + Vec3{right * kMoveStep, wheel * kWheelStep, ahead * kMoveStep};
-        head = {std::clamp(head.x, -1.0f, 1.0f), std::clamp(head.y, -0.6f, 0.6f), std::clamp(head.z, -1.0f, 1.0f)};
-        break;
+    if (m_view == View::Normal || (right == 0 && ahead == 0 && wheel == 0))
+        return;
+    if (m_view == View::Interior) {
+        const Vec3 to = head() + Vec3{right * kMoveStep, wheel * kWheelStep, ahead * kMoveStep};
+        m_own.interior = {std::clamp(to.x, -1.0f, 1.0f), std::clamp(to.y, -0.6f, 0.6f), std::clamp(to.z, -1.0f, 1.0f)};
+        return;
     }
-    case View::Far:
-    case View::Close: {
-        Settings::Behind& behind = m_view == View::Far ? m_settings.far_ : m_settings.close;
-        behind.distance = std::clamp(behind.distance - ahead * kMoveStep, 0.3f, 4.0f);
-        behind.height = std::clamp(behind.height + wheel * kWheelStep * 2, -1.0f, 4.0f);
-        break;
-    }
-    default:
-        break;
-    }
+    const Settings::Behind from = behind(m_view);
+    (m_view == View::Far ? m_own.far_ : m_own.close) = {std::clamp(from.distance - ahead * kMoveStep, 0.3f, 4.0f),
+                                                       std::clamp(from.height + wheel * kWheelStep * 2, -1.0f, 4.0f)};
 }
 
 void Views::moveBack()
 {
-    const Settings fresh;
     if (m_view == View::Interior)
-        m_settings.interior.heads.erase(m_car);
+        m_own.interior.reset();
     else if (m_view == View::Far)
-        m_settings.far_ = fresh.far_;
+        m_own.far_.reset();
     else if (m_view == View::Close)
-        m_settings.close = fresh.close;
+        m_own.close.reset();
 }
 
 /// Brings the angles up to date.
@@ -127,10 +133,8 @@ void Views::turn(const Moment& now)
 
 Pose Views::inside(const Moment& now) const
 {
-    const auto own = m_settings.interior.heads.find(now.car.number);
-    const Vec3 head = *now.car.eyes + m_settings.interior.head + (own != m_settings.interior.heads.end() ? own->second : Vec3{});
     Pose pose;
-    pose.position = now.car.position + now.car.axes.toWorld(head);
+    pose.position = now.car.position + now.car.axes.toWorld(*now.car.eyes + head());
     pose.axes = now.car.axes.axesToWorld(looking(m_softYaw + m_stickYaw, m_softPitch));
     pose.fieldOfView = m_settings.interior.fieldOfView * kRadians;
     return pose;
@@ -175,9 +179,8 @@ Pose Views::poseOf(View view, const Moment& now, float& share)
     case View::Interior:
         return inside(now);
     case View::Far:
-        return around(now, now.behind, m_settings.far_, share);
     case View::Close:
-        return around(now, now.behind, m_settings.close, share);
+        return around(now, now.behind, behind(view), share);
     default:
         return now.onBonnet ? onTheSpot(now.shown) : around(now, now.shown, {1, 0}, share);
     }
@@ -185,7 +188,6 @@ Pose Views::poseOf(View view, const Moment& now, float& share)
 
 Result Views::update(const Moment& now)
 {
-    m_car = now.car.number;
     View wanted = now.playerDrives ? m_view : View::Normal;
     // Behind the driver is only his seat, so the game's own camera is what looks back.
     if (wanted == View::Interior && (!now.car.eyes || looksBack(now)))

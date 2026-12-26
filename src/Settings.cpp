@@ -39,6 +39,27 @@ std::vector<std::string> wordsOf(const std::wstring& text)
     return words;
 }
 
+std::wstring sectionOf(std::uint32_t car) { return std::format(L"Car {}", car); }
+
+Vec3 withinReach(const Vec3& head) { return {std::clamp(head.x, -1.0f, 1.0f), std::clamp(head.y, -1.0f, 1.0f), std::clamp(head.z, -1.0f, 1.0f)}; }
+Settings::Behind withinReach(const Settings::Behind& behind) { return {std::clamp(behind.distance, 0.3f, 4.0f), std::clamp(behind.height, -1.0f, 4.0f)}; }
+
+std::optional<Vec3> headFrom(const std::wstring& text)
+{
+    Vec3 head;
+    if (std::swscanf(text.c_str(), L"%f %f %f", &head.x, &head.y, &head.z) != 3 || !std::isfinite(head.x + head.y + head.z))
+        return std::nullopt;
+    return withinReach(head);
+}
+
+std::optional<Settings::Behind> behindFrom(const std::wstring& text)
+{
+    Settings::Behind behind{};
+    if (std::swscanf(text.c_str(), L"%f %f", &behind.distance, &behind.height) != 2 || !std::isfinite(behind.distance + behind.height))
+        return std::nullopt;
+    return withinReach(behind);
+}
+
 } // namespace
 
 std::string_view nameOf(View view)
@@ -56,16 +77,12 @@ SettingsFile::SettingsFile(const std::filesystem::path& pluginFile)
 
 Settings SettingsFile::load() const
 {
-    const auto text = [this](const wchar_t* section, const wchar_t* key) {
-        wchar_t value[256] = L"";
-        GetPrivateProfileStringW(section, key, L"", value, static_cast<DWORD>(std::size(value)), m_file.c_str());
-        return std::wstring(value);
-    };
+    const auto text = [this](const wchar_t* section, const wchar_t* key) { return read(section, key); };
     const auto number = [&text](const wchar_t* section, const wchar_t* key, float fallback, float least, float most) {
         const std::wstring value = text(section, key);
         wchar_t* end = nullptr;
-        const float read = std::wcstof(value.c_str(), &end); // always with a point, whatever Windows is set to
-        return end == value.c_str() || !std::isfinite(read) ? fallback : std::clamp(read, least, most);
+        const float given = std::wcstof(value.c_str(), &end); // always with a point, whatever Windows is set to
+        return end == value.c_str() || !std::isfinite(given) ? fallback : std::clamp(given, least, most);
     };
     const auto yes = [&number](const wchar_t* section, const wchar_t* key, bool fallback) {
         return number(section, key, fallback ? 1.0f : 0.0f, 0, 1) >= 0.5f;
@@ -102,28 +119,47 @@ Settings SettingsFile::load() const
     settings.mouse.invertY = yes(L"Mouse", L"InvertY", settings.mouse.invertY);
     settings.mouse.returnAfter = number(L"Mouse", L"ReturnAfter", settings.mouse.returnAfter, 0, 600);
 
-    settings.far_ = {number(L"Far", L"Distance", settings.far_.distance, 0.3f, 4), number(L"Far", L"Height", settings.far_.height, -1, 4)};
-    settings.close = {number(L"Close", L"Distance", settings.close.distance, 0.3f, 4), number(L"Close", L"Height", settings.close.height, -1, 4)};
+    const auto behind = [&number](const wchar_t* section, const Settings::Behind& usual) {
+        return withinReach(Settings::Behind{number(section, L"Distance", usual.distance, 0, 100), number(section, L"Height", usual.height, -100, 100)});
+    };
+    settings.far_ = behind(L"Far", settings.far_);
+    settings.close = behind(L"Close", settings.close);
 
     settings.interior.fieldOfView = number(L"Interior", L"FieldOfView", settings.interior.fieldOfView, 30, 120);
     settings.interior.head = {number(L"Interior", L"Right", 0, -1, 1), number(L"Interior", L"Up", 0, -1, 1), number(L"Interior", L"Forward", 0, -1, 1)};
-    std::wstring keys(8192, L'\0');
-    keys.resize(GetPrivateProfileStringW(L"Seats", nullptr, L"", keys.data(), static_cast<DWORD>(keys.size()), m_file.c_str()));
-    for (std::size_t at = 0; at < keys.size();) {
-        const std::wstring key = keys.c_str() + at;
-        at += key.size() + 1;
-        Vec3 head;
-        if (!key.empty() && std::swscanf(text(L"Seats", key.c_str()).c_str(), L"%f %f %f", &head.x, &head.y, &head.z) == 3)
-            settings.interior.heads[static_cast<std::uint32_t>(std::wcstoul(key.c_str(), nullptr, 10))] = head;
-    }
     settings.trace = yes(L"Views", L"Trace", settings.trace);
     return settings;
 }
 
-void SettingsFile::write(const wchar_t* section, const std::wstring& key, const std::wstring* value) const
+SettingsFile::Car SettingsFile::loadCar(std::uint32_t number) const
 {
-    if (!WritePrivateProfileStringW(section, key.c_str(), value != nullptr ? value->c_str() : nullptr, m_file.c_str()))
-        warning("The settings can't be saved (Windows says {})", GetLastError());
+    const std::wstring section = sectionOf(number);
+    Car car;
+    car.own = {headFrom(read(section, L"Interior")), behindFrom(read(section, L"Far")), behindFrom(read(section, L"Close"))};
+    car.addOn = {headFrom(read(section, L"AddOnInterior")), behindFrom(read(section, L"AddOnFar")), behindFrom(read(section, L"AddOnClose"))};
+    return car;
+}
+
+void SettingsFile::saveCar(std::uint32_t number, std::string_view name, View view, const Places& own) const
+{
+    const wchar_t* key = view == View::Interior ? L"Interior" : view == View::Far ? L"Far" : L"Close";
+    std::optional<std::wstring> value;
+    if (view == View::Interior && own.interior)
+        value = std::format(L"{:.3f} {:.3f} {:.3f}", own.interior->x, own.interior->y, own.interior->z);
+    else if (const auto& behind = view == View::Far ? own.far_ : own.close; view != View::Interior && behind)
+        value = std::format(L"{:.2f} {:.2f}", behind->distance, behind->height);
+
+    const std::wstring section = sectionOf(number);
+    if (value) {
+        const std::wstring title(name.begin(), name.end());
+        write(section, L"Name", &title);
+        write(section, key, &*value);
+        return;
+    }
+    write(section, key, nullptr);
+    const auto isEmpty = [](const Places& places) { return !places.interior && !places.far_ && !places.close; };
+    if (const Car left = loadCar(number); isEmpty(left.own) && isEmpty(left.addOn))
+        write(section, nullptr, nullptr);
 }
 
 void SettingsFile::saveLast(View view) const
@@ -133,21 +169,18 @@ void SettingsFile::saveLast(View view) const
     write(L"Views", L"Last", &value);
 }
 
-void SettingsFile::saveBehind(View view, const Settings::Behind& behind) const
+std::wstring SettingsFile::read(const std::wstring& section, const wchar_t* key) const
 {
-    const wchar_t* section = view == View::Far ? L"Far" : L"Close";
-    const std::wstring distance = std::format(L"{:.2f}", behind.distance), height = std::format(L"{:.2f}", behind.height);
-    write(section, L"Distance", &distance);
-    write(section, L"Height", &height);
+    wchar_t value[256] = L"";
+    GetPrivateProfileStringW(section.c_str(), key, L"", value, static_cast<DWORD>(std::size(value)), m_file.c_str());
+    return value;
 }
 
-void SettingsFile::saveHead(std::uint32_t car, const std::optional<Vec3>& head) const
+/// Without a value the line goes away, without a key the whole section.
+void SettingsFile::write(const std::wstring& section, const wchar_t* key, const std::wstring* value) const
 {
-    const std::wstring key = std::to_wstring(car);
-    if (!head)
-        return write(L"Seats", key, nullptr);
-    const std::wstring value = std::format(L"{:.3f} {:.3f} {:.3f}", head->x, head->y, head->z);
-    write(L"Seats", key, &value);
+    if (!WritePrivateProfileStringW(section.c_str(), key, value != nullptr ? value->c_str() : nullptr, m_file.c_str()))
+        warning("The settings can't be saved (Windows says {})", GetLastError());
 }
 
 } // namespace camera

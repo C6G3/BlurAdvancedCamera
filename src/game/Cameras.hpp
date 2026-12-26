@@ -27,6 +27,15 @@ struct Camera {
 };
 static_assert(offsetof(Camera, position) == 0x2C && offsetof(Camera, fieldOfView) == 0x58 && offsetof(Camera, lastFieldOfView) == 0x8C);
 
+/// A display of the power-ups in the picture, see kShowPowerUps.
+struct PowerUpDisplay {
+    std::byte unknown000[0x70];
+    Vec3 place;  // 70  of its middle: from the middle of the screen to the right, up, and to the back
+    std::byte unknown07C[0x104];
+    bool onCar;  // 180  the one on the car's tail
+};
+static_assert(offsetof(PowerUpDisplay, place) == 0x70 && offsetof(PowerUpDisplay, onCar) == 0x180);
+
 /// The cameras of one player on his car. The game calls it "VehicleFeed".
 struct Feed {
     std::byte unknown00[0x2C];
@@ -69,7 +78,8 @@ struct Vehicle {
     const std::byte* motion; // 228  how it moves
     std::byte unknown22C[0x10];
     const void* ray;         // 23C  looks for walls
-    std::byte unknown240[0x88];
+    std::byte unknown240[0x84];
+    std::uint32_t driver;    // 2C4  his place in the list of drivers
     std::uint32_t body;      // 2C8  the number its parts have for bumping into things
     std::byte unknown2CC[4];
     std::uint32_t number;    // 2D0  which car it is
@@ -78,15 +88,45 @@ static_assert(offsetof(Vehicle, position) == 0x130 && offsetof(Vehicle, motion) 
 static_assert(offsetof(Vehicle, body) == 0x2C8 && offsetof(Vehicle, number) == 0x2D0);
 inline constexpr std::size_t kSpeedInMotion = 0x98; ///< a Vec3 of the world, metres per second
 
+/// How the skin of a figure is moved for one picture. For each of its bones: where the axes and the middle of the figure, as it
+/// was made, are now.
+struct Skin {
+    struct Bone {
+        Vec3 right, up, forward, middle;
+    };
+    static_assert(sizeof(Bone) == 0x30);
+
+    std::uint32_t count;
+    std::uint32_t room;
+    Bone* bones;
+};
+
+struct Driver {
+    std::byte unknown000[0xD34];
+    std::byte* figure; // D34
+};
+static_assert(offsetof(Driver, figure) == 0xD34);
+inline constexpr std::size_t kSkinInFigure = 0x80;
+
+struct Drivers {
+    std::byte unknown00[0x10];
+    Driver** list; // 10  with holes
+    std::byte unknown14[4];
+    std::uint32_t count; // 18
+};
+static_assert(offsetof(Drivers, list) == 0x10 && offsetof(Drivers, count) == 0x18);
+
 /// What the game knows about a car ("AmaxVehicle"). Places: right, up, forward.
 struct CarRecord {
     std::byte unknown000[0x1B0];
-    Vec3 driver;        // 1B0  where the driver's figure stands
-    Vec3 steeringWheel; // 1BC  seen from there
+    Vec3 driver;         // 1B0  where the driver's figure stands
+    Vec3 steeringWheel;  // 1BC  seen from there
     std::byte unknown1C8[0x10];
     bool rightHandDrive; // 1D8
+    std::byte unknown1D9[0x9F];
+    const char* picture; // 278  the name of its picture in the menus. Only this is different for every car
 };
-static_assert(offsetof(CarRecord, driver) == 0x1B0 && offsetof(CarRecord, rightHandDrive) == 0x1D8);
+static_assert(offsetof(CarRecord, driver) == 0x1B0 && offsetof(CarRecord, rightHandDrive) == 0x1D8 && offsetof(CarRecord, picture) == 0x278);
 
 inline const Vehicle* vehicleOf(const Feed& feed)
 {
@@ -96,6 +136,27 @@ inline const Vehicle* vehicleOf(const Feed& feed)
 inline const CarRecord* recordOf(std::uint32_t number)
 {
     return reinterpret_cast<const CarRecord*(__thiscall*)(std::uintptr_t, std::uint32_t)>(address::kFindCar)(address::kCarList, number);
+}
+
+/// The skin of a car's driver, or null.
+inline const Skin* driverOf(const Vehicle& vehicle)
+{
+    const auto* drivers = *reinterpret_cast<const Drivers* const*>(address::kDrivers);
+    const Driver* driver = drivers != nullptr && vehicle.driver < drivers->count ? drivers->list[vehicle.driver] : nullptr;
+    return driver != nullptr && driver->figure != nullptr ? reinterpret_cast<const Skin*>(driver->figure + kSkinInFigure) : nullptr;
+}
+
+/// Takes the head of a driver away for this picture: all of its skin goes to one point inside his collar.
+inline void hideHead(const Skin& skin)
+{
+    // Every driver has the same bones: igm_driver_ml.skeleton. The neck begins here, as the figure was made.
+    constexpr std::uint32_t kBones = 32, kNeck = 12, kHead = 15, kTopOfHead = 16;
+    constexpr Vec3 kCollar{0, 1.433f, -0.052f};
+    if (skin.count != kBones || skin.bones == nullptr)
+        return;
+    const Skin::Bone& neck = skin.bones[kNeck];
+    const Vec3 collar = neck.right * kCollar.x + neck.up * kCollar.y + neck.forward * kCollar.z + neck.middle;
+    skin.bones[kHead] = skin.bones[kTopOfHead] = {{}, {}, {}, collar};
 }
 
 /// How much of the way from one point to another is free for a camera of this car, 0 to 1. Cars don't count, and neither

@@ -22,17 +22,22 @@ public:
     /// The game asks whether its own button for the camera was pressed. True: the plugin has taken care of it.
     bool onCameraButton(blur::Feed& feed);
 
-    void onWindowMessage(UINT message, WPARAM wParam, LPARAM lParam) { m_input.hear(message, wParam, lParam); }
+    void onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 
     /// About the picture of the first player: see Result.
     bool isInside() const { return m_inside; }
     bool isTailHidden() const { return m_tailHidden; }
 
+    /// This is the driver in whose place the player looks out. Any thread may ask.
+    bool isDriver(const blur::Skin* skin) const { return skin != nullptr && skin == m_driver; }
+
+    /// Where the power-ups are at the bottom left of the screen: PowerUpDisplay::place.x.
+    float sideOfPowerUps() const;
+
 private:
+    void meetCar();
     void readKey(const Input::News& news, bool playerDrives);
     void showOther(View view);
-    void save() const;
-    float freeWay(const Vec3& from, const Vec3& to) const;
     void trace(const blur::Feed& feed, const blur::Vehicle& vehicle, const Result& result);
 
     SettingsFile m_file;
@@ -42,9 +47,12 @@ private:
     blur::Feed* m_feed = nullptr;             ///< the first player's
     const blur::Vehicle* m_vehicle = nullptr; ///< his car in this race
     std::uint32_t m_number = 0;
+    std::string m_name;
     std::optional<Vec3> m_eyes;
     int m_gameView = 0;          ///< which of its two cameras the game showed before one of ours
     std::atomic<bool> m_inside = false, m_tailHidden = false;
+    std::atomic<const blur::Skin*> m_driver = nullptr; ///< null while the player looks from outside
+    std::atomic<HWND> m_window = nullptr;
     bool m_moving = false; ///< the player holds the key and moves the camera with the mouse
     Pose m_lastPose;       ///< the picture before
 

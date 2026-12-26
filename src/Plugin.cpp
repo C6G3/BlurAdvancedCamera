@@ -20,9 +20,10 @@ camera::Game* g_game = nullptr; ///< never deleted: the game calls into it until
 void(__fastcall* g_showCameras)(blur::Cameras*, void*, float) = nullptr;
 void(__fastcall* g_changeView)(blur::Feed*, void*, float) = nullptr;
 LRESULT(__fastcall* g_windowMessage)(void*, void*, HWND, UINT, WPARAM, LPARAM) = nullptr;
-void(__fastcall* g_showPowerUps)(void*, void*) = nullptr;
+void(__fastcall* g_showPowerUps)(blur::PowerUpDisplay*, void*) = nullptr;
 int(__stdcall* g_viewOf)(int) = nullptr;
 int(__fastcall* g_soundOfView)(blur::Feed*, void*) = nullptr;
+bool(__fastcall* g_moveSkin)(void*, void*, void*, void*, void*, const blur::Skin*) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on with its own cameras.
 template <class Callable>
@@ -52,18 +53,23 @@ void __fastcall onChangeView(blur::Feed* feed, void* unused, float seconds)
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (g_game != nullptr)
-        g_game->onWindowMessage(message, wParam, lParam);
+        g_game->onWindowMessage(handle, message, wParam, lParam);
     return g_windowMessage(window, unused, handle, message, wParam, lParam);
 }
 
 bool g_powerUpsAsk = false; ///< a display of the power-ups is at work, so it is the one that asks for the view
 
-/// While the car's tail isn't in the picture, the power-ups have to be flat on the screen.
-void __fastcall onShowPowerUps(void* display, void* unused)
+/// While the car's tail isn't in the picture, the power-ups have to be flat on the screen. That is at the bottom in the
+/// middle, where in the car the dials are; so there they go to the side.
+void __fastcall onShowPowerUps(blur::PowerUpDisplay* display, void* unused)
 {
+    const camera::Vec3 place = display->place;
+    if (!display->onCar && g_game != nullptr && g_game->isInside())
+        display->place.x = g_game->sideOfPowerUps();
     g_powerUpsAsk = true;
     g_showPowerUps(display, unused);
     g_powerUpsAsk = false;
+    display->place = place;
 }
 
 int __stdcall onViewOf(int player)
@@ -75,6 +81,16 @@ int __stdcall onViewOf(int player)
 int __fastcall onSoundOfView(blur::Feed* feed, void* unused)
 {
     return g_game != nullptr && g_game->isInside() ? blur::kSoundOnBonnet : g_soundOfView(feed, unused);
+}
+
+/// The player sits where the driver's head is. Without this he would see it from the inside, now and then: the driver
+/// leans, looks around and is thrown about.
+bool __fastcall onMoveSkin(void* work, void* unused, void* steps, void* pose, void* skeleton, const blur::Skin* skin)
+{
+    const bool result = g_moveSkin(work, unused, steps, pose, skeleton, skin);
+    if (g_game != nullptr && g_game->isDriver(skin))
+        blur::hideHead(*skin);
+    return result;
 }
 
 void start()
@@ -92,6 +108,7 @@ void start()
         && camera::hook(blur::address::kViewOf, &onViewOf, g_viewOf)
         && camera::hook(blur::address::kShowPowerUps, &onShowPowerUps, g_showPowerUps)
         && camera::hook(blur::address::kSoundOfView, &onSoundOfView, g_soundOfView)
+        && camera::hook(blur::address::kMoveSkin, &onMoveSkin, g_moveSkin)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");
         return;

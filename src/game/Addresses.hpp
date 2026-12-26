@@ -39,6 +39,11 @@ inline constexpr std::uintptr_t kViewOf = 0x00434E00;
 /// How the engine shall sound for a feed's view (feed in ECX): 0 as from outside, 4 as from the camera on the bonnet.
 inline constexpr std::uintptr_t kSoundOfView = 0x004127E0;
 
+/// Works out how the skin of a figure is moved for the next picture (four things, the last is what comes out: Skin or null).
+/// The game does this for all figures at the same time, on several threads. Here stands the list of the cars' drivers.
+inline constexpr std::uintptr_t kMoveSkin = 0x00833050;
+inline constexpr std::uintptr_t kDrivers = 0x01132CD4;
+
 /// The list of all cars, and a function that finds one by its number (list in ECX), or null.
 inline constexpr std::uintptr_t kCarList = 0x01222130;
 inline constexpr std::uintptr_t kFindCar = 0x004809E0;

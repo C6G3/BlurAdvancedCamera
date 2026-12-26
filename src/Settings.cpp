@@ -134,6 +134,15 @@ Settings SettingsFile::load() const
         settings.last = View::Normal;
 
     settings.mouse.looksAround = yes(L"Mouse", L"LookAround", settings.mouse.looksAround);
+    if (const std::vector<std::string> button = wordsOf(text(L"Mouse", L"Button")); !button.empty()) {
+        constexpr std::pair<std::string_view, int> kButtons[] = {
+            {"none", 0}, {"left", VK_LBUTTON}, {"right", VK_RBUTTON}, {"mouse4", VK_XBUTTON1}, {"mouse5", VK_XBUTTON2}};
+        const auto* found = std::ranges::find(kButtons, button.front(), &std::pair<std::string_view, int>::first);
+        if (found != std::end(kButtons))
+            settings.mouse.button = found->second;
+        else
+            warning("[Mouse] Button={} is no button the plugin knows; the right one it is", button.front());
+    }
     settings.mouse.sensitivity = number(L"Mouse", L"Sensitivity", settings.mouse.sensitivity, 0.05f, 20);
     settings.mouse.invertY = yes(L"Mouse", L"InvertY", settings.mouse.invertY);
     settings.mouse.returnAfter = number(L"Mouse", L"ReturnAfter", settings.mouse.returnAfter, 0, 600);

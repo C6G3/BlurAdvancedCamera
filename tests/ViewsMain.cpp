@@ -95,6 +95,37 @@ void order()
     views.startOver();
     views.next();
     check(views.view() == View::Interior, "in a new race, the first press shows the first view");
+
+    bool all = true;
+    for (int i = 0; i < 9; ++i) {
+        views.setSettings(settings); // as when somebody saves the ini
+        views.next();
+        all = all && views.view() == settings.order[(i + 1) % 4];
+    }
+    check(all, "it shows all of them, also when the settings are read again in between");
+    views.show(View::Normal);
+    settings.order = {View::Normal, View::Close};
+    views.setSettings(settings);
+    views.next();
+    check(views.view() == View::Close, "every press shows another view, whichever comes first");
+}
+
+void holding()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    const Moment now = momentOf();
+    views.look(500, 0, true);
+    for (int i = 0; i < 600; ++i) {
+        views.look(0, 0, true);
+        views.update(now);
+    }
+    check(views.update(now).pose.axes.forward.x > 0.7f, "while the player holds the button, the view stays where he has turned it");
+    check(after(views, now, 1.5f).pose.axes.forward.x > 0.7f && after(views, now, 4).pose.axes.forward.x < 0.05f, "it goes back some time after he has let go");
+    views.look(500, 200);
+    after(views, now, 0.5f);
+    views.lookAhead();
+    check(apart(after(views, now, 0.4f).pose.axes, now.shown.axes) < 0.01f, "a click with the wheel looks ahead again at once");
 }
 
 void newSettings()
@@ -363,13 +394,14 @@ void files()
 {
     const std::filesystem::path plugin = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest.asi";
     const std::filesystem::path ini = std::filesystem::path(plugin).replace_extension(".ini");
-    std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nSensitivity=2.5\nReturnAfter=abc\n"
+    std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nButton=MOUSE4\nSensitivity=2.5\nReturnAfter=abc\n"
                           "[Interior]\nHead=1\nBody=0\n[Car 42]\nInterior=0.1 -0.05 0.2\nAddOnFar=1.3 0.4\nFar=nan 1\n";
     SettingsFile file(plugin);
     Settings settings = file.load();
     check(settings.key == 0x78, "the key is read");
     check(settings.order == std::vector{View::Far, View::Interior} && settings.last == View::Interior, "the order is read, without what isn't a view");
     check(near(settings.mouse.sensitivity, 2.5f) && near(settings.mouse.returnAfter, 2), "numbers are read, and nonsense keeps the default");
+    check(settings.mouse.button == 5 && Settings{}.mouse.button == 2, "the button of the mouse is read; otherwise it is the right one");
     check(settings.interior.showsHead && settings.interior.showsArms && !settings.interior.showsBody, "what is shown of the driver is read");
     check(!file.hasChanged(), "nobody has touched the file since");
     std::filesystem::last_write_time(ini, std::filesystem::last_write_time(ini) + std::chrono::seconds(2));
@@ -410,6 +442,7 @@ int main()
 {
     turns();
     order();
+    holding();
     newSettings();
     normal();
     standing();

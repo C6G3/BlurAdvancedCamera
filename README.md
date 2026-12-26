@@ -13,17 +13,18 @@ In a race, **C** shows the next view:
 3. **Normal**: the game's own camera
 4. **Close**: right behind the car
 
-**The mouse looks around** in every one of them: around the car from outside, out of the windows from inside. When you stop
-moving it, the view goes back to the front after two seconds of driving. In a standing car it stays where you turned it.
+**Hold the right mouse button and move the mouse** to look around, in every one of them: around the car from outside, out of the
+windows from inside. Two seconds after you have let go, the view goes back to the front while you drive. In a standing car it
+stays where you turned it. **A click with the mouse wheel** looks ahead again at once.
 
-**Hold C** to move the camera itself:
+**Hold C** as well, and you move the camera itself:
 
 | while you hold C | outside | in the car |
 | --- | --- | --- |
-| mouse away from you, towards you | closer, further away | forward, back |
-| mouse to the side | | to the side |
+| right mouse button, mouse away from you or towards you | closer, further away | forward, back |
+| right mouse button, mouse to the side | | to the side |
 | mouse wheel | up, down | up, down |
-| right mouse button | everything back | everything back |
+| click with the mouse wheel | everything back | everything back |
 
 What you change is kept for this car, also for the next start. All other cars stay as they are, so you can find the right
 place in each of them once.
@@ -58,9 +59,9 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 ## Settings
 
 Open `[game folder]\scripts\BlurAdvancedCamera.ini` with any text editor. Every line is explained in there: another key instead of
-C, the views and their order, how fast the mouse turns the view, how far away the cameras are, how wide you see in the car, what
-you see of the driver, and whether the button on your controller steps through the new views, too. You can do that while the
-game runs: save the file, go back into the game, and it is done.
+C, the views and their order, which button of the mouse looks around and how fast, how far away the cameras are, how wide you
+see in the car, what you see of the driver, and whether the button on your controller steps through the new views, too. You can
+do that while the game runs: save the file, go back into the game, and it is done.
 
 At its end the plugin writes the cars in which you have moved a camera, each with its name. Delete such a part, and the
 cameras of this car are back where they were. Delete the whole file, and at the next start everything is as it was at first.
@@ -72,7 +73,7 @@ Look into `[game folder]\scripts\BlurAdvancedCamera.log`. The plugin writes it a
 - **There is no such file:** the plugin wasn't loaded. Take `dinput8.dll` from the zip once more, it belongs next to `Blur.exe`.
   Blur is a 32-bit game; with a 64-bit `dinput8.dll` nothing happens at all.
 - **"This is not the Blur.exe the plugin was made for":** the game isn't version 1.2. The plugin stays switched off then.
-- **You sit too high, too low or inside the seat:** hold C and move yourself with the mouse and its wheel.
+- **You sit too high, too low or inside the seat:** hold C and move yourself, with the right mouse button and with the wheel.
 - **Something else?** [Write it down here](https://github.com/C6G3/BlurAdvancedCamera/issues), with the log.
 
 ## Thanks

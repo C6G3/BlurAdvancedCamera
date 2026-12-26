@@ -28,20 +28,24 @@ Vec3 eyesOf(const blur::CarRecord& car)
 } // namespace
 
 Game::Game(const SettingsFile& file)
-    : m_file(file), m_views(file.load(), [this](const Vec3& from, const Vec3& to) { return blur::freeWay(*m_vehicle, from, to); }),
-      m_input(m_views.settings().key)
+    : m_file(file), m_views(file.load(), [this](const Vec3& from, const Vec3& to) { return blur::freeWay(*m_vehicle, from, to); })
 {
-    readSettings();
+    useSettings();
 }
 
-/// Also called when somebody has changed the file while the game runs.
+void Game::useSettings()
+{
+    const Settings& settings = m_views.settings();
+    m_input.setKeys(settings.key, settings.mouse.button);
+    m_hidden = (settings.interior.showsHead ? 0u : blur::kHead) | (settings.interior.showsArms ? 0u : blur::kArms)
+             | (settings.interior.showsBody ? 0u : blur::kBody);
+}
+
+/// Somebody has changed the file while the game runs.
 void Game::readSettings()
 {
     m_views.setSettings(m_file.load());
-    const Settings& settings = m_views.settings();
-    m_input.setKey(settings.key);
-    m_hidden = (settings.interior.showsHead ? 0u : blur::kHead) | (settings.interior.showsArms ? 0u : blur::kArms)
-             | (settings.interior.showsBody ? 0u : blur::kBody);
+    useSettings();
     if (m_vehicle != nullptr)
         meetCar();
 }
@@ -70,23 +74,38 @@ void Game::showOther(View before)
     }
     else if (m_views.view() == View::Normal && m_gameView != 0)
         blur::setView(*m_feed, m_gameView, 0);
-    if (m_views.settings().remember)
+    if (m_views.settings().remember) {
         m_file.saveLast(m_views.view());
+        m_file.hasChanged(); // by the plugin itself, so there is nothing new in it
+    }
 }
 
-/// A short press shows the next view. While the key is held, the mouse moves the camera; the right button undoes that.
-void Game::readKey(const Input::News& news, bool playerDrives)
+/// The mouse looks around, and a click with its wheel looks ahead again. While the key is held, the same moves the camera
+/// itself and puts it back. A press of the key shows the next view, also a long one, as long as nothing was moved.
+void Game::readInput(const Input::News& news, bool playerDrives)
 {
     const bool wasMoving = m_moving;
     m_moving = playerDrives && news.key.held && m_views.view() != View::Normal;
-    if (m_moving && news.rightButton)
-        m_views.moveBack();
-    if (wasMoving && !m_moving)
+    m_moved = m_moved && wasMoving;
+    if (m_moving && (news.middleClick || news.right != 0 || news.ahead != 0 || news.wheel != 0)) {
+        if (news.middleClick)
+            m_views.moveBack();
+        else
+            m_views.move(news.right, news.ahead, news.wheel);
+        m_moved = true;
+    }
+    if (!m_moving && m_moved) {
         m_file.saveCar(m_number, m_name, m_views.view(), m_views.own());
-    if (!playerDrives)
+        m_file.hasChanged(); // see showOther
+    }
+    if (!playerDrives || m_moving)
         return;
-    // The game's own camera can't be moved, so there it doesn't matter how long the key was down.
-    const int presses = news.key.presses + (news.key.letGo && !wasMoving ? 1 : 0);
+
+    if (news.middleClick)
+        m_views.lookAhead();
+    else if (!wasMoving)
+        m_views.look(news.right, news.ahead, news.holds);
+    const int presses = news.key.presses + (news.key.letGo && !m_moved ? 1 : 0);
     for (int i = 0; i < presses; ++i) {
         const View before = m_views.view();
         m_views.next();
@@ -161,12 +180,7 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     }
 
     const bool playerDrives = feed->mayChange && feed->isShown;
-    const Input::News news = m_input.take();
-    readKey(news, playerDrives);
-    if (m_moving)
-        m_views.move(news.right, news.ahead, news.wheel);
-    else if (playerDrives)
-        m_views.look(news.right, news.ahead);
+    readInput(m_input.take(), playerDrives);
 
     Moment now;
     now.seconds = seconds;

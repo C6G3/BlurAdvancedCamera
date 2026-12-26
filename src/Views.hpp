@@ -57,8 +57,10 @@ public:
     /// A race starts: from the game's own camera, the first press of the key shows the first view of the order.
     void startOver();
 
-    /// The mouse was moved: steps to the right, and away from the player.
-    void look(float right, float ahead);
+    /// The mouse was moved: steps to the right, and away from the player. `holds`: he keeps the view where it is.
+    void look(float right, float ahead, bool holds = false);
+    /// Back to the front.
+    void lookAhead() { m_yaw = m_pitch = 0; }
 
     /// The player drives another car: where he wants the cameras in it, and where they are without him.
     void setCar(const Places& own, const Places& addOn);
@@ -75,6 +77,7 @@ public:
     Result update(const Moment& now);
 
 private:
+    void findPlace();
     Vec3 head() const;
     Settings::Behind behind(View view) const;
     Pose poseOf(View view, const Moment& now, float& share);
@@ -88,7 +91,8 @@ private:
     Places m_own, m_addOn; ///< of this car
 
     View m_view = View::Normal; ///< what the player has chosen
-    std::size_t m_place;        ///< where it stands in the order
+    std::size_t m_place = 0;    ///< where it stands in the order
+    bool m_atStart = true;      ///< the player is back at the game's own camera, so the order begins anew
 
     View m_shown = View::Normal; ///< what the last picture showed
     View m_before = View::Normal; ///< what it comes from while it changes

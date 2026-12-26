@@ -30,9 +30,10 @@ struct Settings {
 
     struct Mouse {
         bool looksAround = true;
+        int button = 2; ///< has to be down for that, and for moving a camera: a virtual key code, 0 for none
         float sensitivity = 1; ///< 1: a tenth of a degree for every step the mouse reports
         bool invertY = false;
-        float returnAfter = 2; ///< seconds without a movement until the view goes back; 0 never
+        float returnAfter = 2; ///< seconds after that until the view goes back; 0 never
     } mouse;
 
     /// A camera behind the car, made from the game's own.

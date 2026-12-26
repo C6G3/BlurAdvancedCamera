@@ -42,38 +42,48 @@ void Views::setSettings(const Settings& settings)
     m_settings = settings;
     if (m_settings.order.empty())
         m_settings.order = Settings{}.order;
-    show(m_view);
+    findPlace();
+}
+
+/// Where the view stands in the order now. One that isn't in there leaves the place where it was.
+void Views::findPlace()
+{
+    const auto place = std::ranges::find(m_settings.order, m_view);
+    m_place = place != m_settings.order.end() ? static_cast<std::size_t>(place - m_settings.order.begin()) : m_place % m_settings.order.size();
 }
 
 void Views::startOver()
 {
-    if (m_view == View::Normal)
-        m_place = m_settings.order.size() - 1;
+    m_atStart = m_atStart || m_view == View::Normal;
     m_yaw = m_pitch = m_softYaw = m_softPitch = 0;
 }
 
 void Views::next()
 {
-    m_place = (m_place + 1) % m_settings.order.size();
-    m_view = m_settings.order[m_place];
+    const std::vector<View>& order = m_settings.order;
+    m_place = m_atStart ? 0 : (m_place + 1) % order.size();
+    if (order[m_place] == m_view) // he wants to see another one
+        m_place = (m_place + 1) % order.size();
+    m_atStart = false;
+    m_view = order[m_place];
 }
 
 void Views::show(View view)
 {
     m_view = view;
-    const auto place = std::ranges::find(m_settings.order, view);
-    m_place = view == View::Normal || place == m_settings.order.end() ? m_settings.order.size() - 1
-                                                                     : static_cast<std::size_t>(place - m_settings.order.begin());
+    m_atStart = view == View::Normal;
+    findPlace();
 }
 
-void Views::look(float right, float ahead)
+void Views::look(float right, float ahead, bool holds)
 {
-    if (!m_settings.mouse.looksAround || (right == 0 && ahead == 0))
+    if (!m_settings.mouse.looksAround)
         return;
     const float step = kStep * m_settings.mouse.sensitivity;
     m_yaw = wrapped(m_yaw + right * step);
     m_pitch += (m_settings.mouse.invertY ? -ahead : ahead) * step;
-    m_still = 0;
+    if (holds || right != 0 || ahead != 0)
+        m_still = 0;
 }
 
 void Views::setCar(const Places& own, const Places& addOn)

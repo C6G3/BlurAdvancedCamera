@@ -36,9 +36,10 @@ public:
     float sideOfPowerUps() const;
 
 private:
+    void useSettings();
     void readSettings();
     void meetCar();
-    void readKey(const Input::News& news, bool playerDrives);
+    void readInput(const Input::News& news, bool playerDrives);
     void showOther(View view);
     void trace(const blur::Feed& feed, const blur::Vehicle& vehicle, const Result& result);
 
@@ -56,7 +57,8 @@ private:
     std::atomic<const blur::Skin*> m_driver = nullptr; ///< null while the player looks from outside
     std::atomic<unsigned> m_hidden = 0;                ///< what of him isn't shown: blur::Part
     std::atomic<HWND> m_window = nullptr;
-    bool m_moving = false; ///< the player holds the key and moves the camera with the mouse
+    bool m_moving = false; ///< the player holds the key, so that he can move the camera with the mouse
+    bool m_moved = false;  ///< ... and has done so
     Pose m_lastPose;       ///< the picture before
 
     using Clock = std::chrono::steady_clock;

@@ -34,8 +34,7 @@ finally {
 
 $dist = Join-Path $project "dist"
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
-New-Item $dist -ItemType Directory | Out-Null
-Copy-Item (Join-Path $project "scripts") $dist -Recurse
+New-Item (Join-Path $dist "scripts") -ItemType Directory | Out-Null
 Copy-Item (Join-Path $project "build\src\Release\BlurAdvancedCamera.asi") (Join-Path $dist "scripts")
 & (Join-Path $project "tools\get_loader.ps1") -Folder $dist
 Write-Host "`nReady: $dist"

@@ -28,13 +28,15 @@ public:
     bool isInside() const { return m_inside; }
     bool isTailHidden() const { return m_tailHidden; }
 
-    /// This is the driver in whose place the player looks out. Any thread may ask.
-    bool isDriver(const blur::Skin* skin) const { return skin != nullptr && skin == m_driver; }
+    /// What to leave out of this figure, blur::Part: only the driver in whose place the player looks out misses something.
+    /// Any thread may ask.
+    unsigned hiddenOf(const blur::Skin* skin) const { return skin != nullptr && skin == m_driver ? m_hidden.load() : 0; }
 
     /// Where the power-ups are at the bottom left of the screen: PowerUpDisplay::place.x.
     float sideOfPowerUps() const;
 
 private:
+    void readSettings();
     void meetCar();
     void readKey(const Input::News& news, bool playerDrives);
     void showOther(View view);
@@ -52,12 +54,14 @@ private:
     int m_gameView = 0;          ///< which of its two cameras the game showed before one of ours
     std::atomic<bool> m_inside = false, m_tailHidden = false;
     std::atomic<const blur::Skin*> m_driver = nullptr; ///< null while the player looks from outside
+    std::atomic<unsigned> m_hidden = 0;                ///< what of him isn't shown: blur::Part
     std::atomic<HWND> m_window = nullptr;
     bool m_moving = false; ///< the player holds the key and moves the camera with the mouse
     Pose m_lastPose;       ///< the picture before
 
     using Clock = std::chrono::steady_clock;
     Clock::time_point m_last{}; ///< ... and when that was
+    Clock::time_point m_read{}; ///< when the settings were looked at
     Clock::time_point m_traced{};
 };
 

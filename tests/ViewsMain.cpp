@@ -4,6 +4,7 @@
 #include "Settings.hpp"
 #include "Views.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -92,6 +93,22 @@ void order()
     views.startOver();
     views.next();
     check(views.view() == View::Interior, "in a new race, the first press shows the first view");
+}
+
+void newSettings()
+{
+    Settings settings;
+    Views views(settings, freeAlways);
+    const Moment now = momentOf();
+    views.show(View::Far);
+    const float before = length(after(views, now, 1).pose.position - now.car.position);
+    settings.far_.distance = 2.4f;
+    settings.order = {View::Far, View::Normal};
+    views.setSettings(settings);
+    const Result changed = views.update(now);
+    check(views.view() == View::Far && length(changed.pose.position - now.car.position) > before * 1.3f, "new settings count at once, and the view stays");
+    views.next();
+    check(views.view() == View::Normal, "... with the new order");
 }
 
 void normal()
@@ -302,12 +319,16 @@ void files()
     const std::filesystem::path plugin = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest.asi";
     const std::filesystem::path ini = std::filesystem::path(plugin).replace_extension(".ini");
     std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nSensitivity=2.5\nReturnAfter=abc\n"
-                          "[Car 42]\nInterior=0.1 -0.05 0.2\nAddOnFar=1.3 0.4\nFar=nan 1\n";
-    const SettingsFile file(plugin);
+                          "[Interior]\nHead=1\nBody=0\n[Car 42]\nInterior=0.1 -0.05 0.2\nAddOnFar=1.3 0.4\nFar=nan 1\n";
+    SettingsFile file(plugin);
     Settings settings = file.load();
     check(settings.key == 0x78, "the key is read");
     check(settings.order == std::vector{View::Far, View::Interior} && settings.last == View::Interior, "the order is read, without what isn't a view");
     check(near(settings.mouse.sensitivity, 2.5f) && near(settings.mouse.returnAfter, 2), "numbers are read, and nonsense keeps the default");
+    check(settings.interior.showsHead && settings.interior.showsArms && !settings.interior.showsBody, "what is shown of the driver is read");
+    check(!file.hasChanged(), "nobody has touched the file since");
+    std::filesystem::last_write_time(ini, std::filesystem::last_write_time(ini) + std::chrono::seconds(2));
+    check(file.hasChanged() && !file.hasChanged(), "a change of the file is noticed, once");
     SettingsFile::Car car = file.loadCar(42);
     check(car.own.interior && near(*car.own.interior, {0.1f, -0.05f, 0.2f}) && !car.own.far_, "the places in a car are read, without what isn't a number");
     check(car.addOn.far_ && near(car.addOn.far_->distance, 1.3f) && !car.addOn.interior, "... and those that came with it");
@@ -328,9 +349,14 @@ void files()
     file.saveLast(View::Far);
     settings = file.load();
     check(settings.last == View::Far, "the last view is saved");
+    file.create("[Views]\nKey=X\n");
+    check(file.load().key != 'X', "settings that are there stay");
     std::filesystem::remove(ini);
     settings = file.load();
     check(settings.key == 'C' && settings.order.size() == 4 && near(settings.far_.distance, 1.6f), "without the file everything has its default");
+    file.create("[Views]\nKey=X\n");
+    check(file.load().key == 'X', "when there are none, the plugin writes some");
+    std::filesystem::remove(ini);
 }
 
 } // namespace
@@ -339,6 +365,7 @@ int main()
 {
     turns();
     order();
+    newSettings();
     normal();
     standing();
     limits();

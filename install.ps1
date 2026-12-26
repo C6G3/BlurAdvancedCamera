@@ -34,10 +34,10 @@ if (Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($folder, "Ordin
 $scripts = Join-Path $Game "scripts"
 
 if ($Remove) {
-    foreach ($name in "BlurAdvancedCamera.asi", "BlurAdvancedCamera.ini", "BlurAdvancedCamera.log") {
+    foreach ($name in "BlurAdvancedCamera.asi", "BlurAdvancedCamera.ini", "BlurAdvancedCamera.log", "BlurAdvancedCamera") {
         $file = Join-Path $scripts $name
         if (Test-Path $file) {
-            Remove-Item $file
+            Remove-Item $file -Recurse
             Write-Host "removed  $file"
         }
     }
@@ -59,14 +59,5 @@ if ((Test-Path $loader) -and (Get-Bits $loader) -eq 32) {
 else {
     Copy-Item (Join-Path $PSScriptRoot "dist\dinput8.dll") $loader -Force
     Write-Host "copied   $loader"
-}
-
-$settings = Join-Path $scripts "BlurAdvancedCamera.ini"
-if (Test-Path $settings) {
-    Write-Host "kept     $settings"
-}
-else {
-    Copy-Item (Join-Path $source "BlurAdvancedCamera.ini") $settings
-    Write-Host "copied   $settings"
 }
 Write-Host "`nStart Blur. In a race, C shows the next view, and the mouse looks around."

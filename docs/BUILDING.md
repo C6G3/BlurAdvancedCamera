@@ -11,6 +11,8 @@ You need Visual Studio 2022 with "Desktop development with C++". In PowerShell, 
 
 Everything has to be 32-bit, like the game; the build refuses anything else.
 
+GitHub builds every push in the same way. A tag such as `v0.1.0` makes a release out of it, with the text from `docs/releases`.
+
 ## How it works
 
 Once per picture the game moves its cameras and chooses one of them. Right after that, the plugin puts its own picture in
@@ -22,7 +24,7 @@ that camera's place. Everything the game does with a camera afterwards works on:
 - **Interior** sits where the car's data puts the driver's head: the place of his figure (`DriverOffset`), the steering wheel,
   and which side he sits on. The makers of Blur had planned such a camera; its numbers are still in the data of every car.
   His head is gone meanwhile: when the game has worked out how his skin is moved, all of the head goes to one point in his
-  collar.
+  collar. In the same way the settings can leave out his arms and his body.
 - **The power-ups** exist twice in the game's own display: on the car's tail, and flat on the screen for its camera on the
   bonnet. In the car and close up the plugin asks for the second one.
 - **The places of the cameras** are in the ini: once for all cars, and in a section `[Car <number>]` for each car in which the
@@ -41,6 +43,6 @@ With `Trace=1` under `[Views]` in the ini, the plugin writes once a second into 
 | `src/Settings` | the ini |
 | `src/game` | the places in `Blur.exe` the plugin uses, and what the game's cameras look like in memory |
 | `src/Plugin` | the start, and the functions of the game it steps into |
-| `scripts` | the settings that come with the plugin |
+| `src/BlurAdvancedCamera.ini` | the settings as they are at first. They are inside the plugin, which writes them down when there are none |
 | `tools` | `make_game_bytes.py` notes the first bytes of every function used; `get_loader.ps1` gets the ASI loader |
 | `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the licence of the ASI loader |

@@ -1,6 +1,9 @@
 #include <winver.h>
 
+#include "resource.h"
 #include "version.h"
+
+ID_SETTINGS RCDATA "BlurAdvancedCamera.ini"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION CAMERA_VERSION_NUMBERS

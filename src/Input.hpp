@@ -14,6 +14,7 @@ class Input {
 public:
     /// `key` is a virtual key code of Windows; it can be a button of the mouse, too.
     explicit Input(int key) : m_code(key) {}
+    void setKey(int key);
 
     /// Everything that Windows tells the game's window.
     void hear(UINT message, WPARAM wParam, LPARAM lParam);
@@ -31,7 +32,7 @@ public:
 private:
     void hearMouse(const RAWMOUSE& mouse, Key::Time time);
 
-    const int m_code;
+    int m_code;
     std::mutex m_mutex;
     Key m_key;
     int m_right = 0, m_ahead = 0, m_wheel = 0;

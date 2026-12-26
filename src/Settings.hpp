@@ -46,6 +46,7 @@ struct Settings {
     struct Interior {
         float fieldOfView = 70; ///< degrees
         Vec3 head;              ///< metres the driver's head is moved by: right, up, forward
+        bool showsHead = false, showsArms = true, showsBody = true; ///< of the driver in whose place one sits
     } interior;
 
     bool trace = false; ///< write once a second to the log where everything is
@@ -68,7 +69,12 @@ class SettingsFile {
 public:
     explicit SettingsFile(const std::filesystem::path& pluginFile);
 
+    /// Writes the file with all its explanations, when there is none yet. It isn't in the zip of the plugin, because then an
+    /// update would take everybody's places away.
+    void create(std::string_view text) const;
     Settings load() const;
+    /// Has anybody written to the file since the last call, the plugin itself included?
+    bool hasChanged();
     void saveLast(View view) const;
 
     struct Car {
@@ -84,6 +90,7 @@ private:
     void write(const std::wstring& section, const wchar_t* key, const std::wstring* value) const;
 
     std::wstring m_file;
+    std::filesystem::file_time_type m_written{};
 };
 
 } // namespace camera

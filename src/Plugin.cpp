@@ -6,6 +6,7 @@
 #include "Guard.hpp"
 #include "Hook.hpp"
 #include "Log.hpp"
+#include "resource.h"
 #include "version.h"
 
 #include <windows.h>
@@ -83,14 +84,21 @@ int __fastcall onSoundOfView(blur::Feed* feed, void* unused)
     return g_game != nullptr && g_game->isInside() ? blur::kSoundOnBonnet : g_soundOfView(feed, unused);
 }
 
-/// The player sits where the driver's head is. Without this he would see it from the inside, now and then: the driver
-/// leans, looks around and is thrown about.
+/// The player sits where the driver's head is, and would see it from the inside now and then: the driver leans, looks around
+/// and is thrown about. So the settings can leave out the head, and other parts of him.
 bool __fastcall onMoveSkin(void* work, void* unused, void* steps, void* pose, void* skeleton, const blur::Skin* skin)
 {
     const bool result = g_moveSkin(work, unused, steps, pose, skeleton, skin);
-    if (g_game != nullptr && g_game->isDriver(skin))
-        blur::hideHead(*skin);
+    if (const unsigned parts = g_game != nullptr ? g_game->hiddenOf(skin) : 0; parts != 0)
+        blur::hide(*skin, parts);
     return result;
+}
+
+std::string_view firstSettings()
+{
+    const HRSRC place = FindResourceW(g_module, MAKEINTRESOURCEW(ID_SETTINGS), RT_RCDATA);
+    const HGLOBAL data = place != nullptr ? LoadResource(g_module, place) : nullptr;
+    return data != nullptr ? std::string_view(static_cast<const char*>(LockResource(data)), SizeofResource(g_module, place)) : std::string_view();
 }
 
 void start()
@@ -102,7 +110,9 @@ void start()
     camera::info("BlurAdvancedCamera {}", CAMERA_VERSION);
     if (!camera::isKnownGame())
         return;
-    g_game = new camera::Game(camera::SettingsFile(plugin));
+    const camera::SettingsFile settings(plugin);
+    settings.create(firstSettings());
+    g_game = new camera::Game(settings);
     if (MH_Initialize() == MH_OK && camera::hook(blur::address::kWindowMessage, &onWindowMessage, g_windowMessage)
         && camera::hook(blur::address::kChangeView, &onChangeView, g_changeView)
         && camera::hook(blur::address::kViewOf, &onViewOf, g_viewOf)

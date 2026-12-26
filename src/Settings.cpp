@@ -9,7 +9,9 @@
 #include <cwchar>
 #include <cwctype>
 #include <format>
+#include <fstream>
 #include <string>
+#include <utility>
 
 namespace camera {
 namespace {
@@ -73,6 +75,23 @@ std::string_view nameOf(View view)
 SettingsFile::SettingsFile(const std::filesystem::path& pluginFile)
     : m_file(std::filesystem::path(pluginFile).replace_extension(L".ini").wstring())
 {
+    hasChanged();
+}
+
+void SettingsFile::create(std::string_view text) const
+{
+    std::error_code ignored;
+    if (text.empty() || std::filesystem::exists(m_file, ignored))
+        return;
+    if (!std::ofstream(m_file, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size())))
+        warning("The settings can't be written next to the plugin. Everything stays as it is at first.");
+}
+
+bool SettingsFile::hasChanged()
+{
+    std::error_code missing;
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(m_file, missing);
+    return !missing && std::exchange(m_written, written) != written;
 }
 
 Settings SettingsFile::load() const
@@ -127,6 +146,9 @@ Settings SettingsFile::load() const
 
     settings.interior.fieldOfView = number(L"Interior", L"FieldOfView", settings.interior.fieldOfView, 30, 120);
     settings.interior.head = {number(L"Interior", L"Right", 0, -1, 1), number(L"Interior", L"Up", 0, -1, 1), number(L"Interior", L"Forward", 0, -1, 1)};
+    settings.interior.showsHead = yes(L"Interior", L"Head", settings.interior.showsHead);
+    settings.interior.showsArms = yes(L"Interior", L"Arms", settings.interior.showsArms);
+    settings.interior.showsBody = yes(L"Interior", L"Body", settings.interior.showsBody);
     settings.trace = yes(L"Views", L"Trace", settings.trace);
     return settings;
 }

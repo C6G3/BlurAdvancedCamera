@@ -29,13 +29,20 @@ float smooth(float share) { return share * share * (3 - 2 * share); }
 
 } // namespace
 
-Views::Views(const Settings& settings, FreeWay freeWay) : m_settings(settings), m_freeWay(std::move(freeWay))
+Views::Views(const Settings& settings, FreeWay freeWay) : m_freeWay(std::move(freeWay))
 {
-    if (m_settings.order.empty())
-        m_settings.order = Settings{}.order;
+    setSettings(settings);
     startOver();
     if (m_settings.remember)
         show(m_settings.last);
+}
+
+void Views::setSettings(const Settings& settings)
+{
+    m_settings = settings;
+    if (m_settings.order.empty())
+        m_settings.order = Settings{}.order;
+    show(m_view);
 }
 
 void Views::startOver()

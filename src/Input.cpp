@@ -18,6 +18,15 @@ constexpr Button kButtons[] = {
 
 } // namespace
 
+void Input::setKey(int key)
+{
+    const std::lock_guard lock(m_mutex);
+    if (key == m_code)
+        return;
+    m_code = key;
+    m_key.forget();
+}
+
 void Input::hear(UINT message, WPARAM wParam, LPARAM lParam)
 {
     const std::lock_guard lock(m_mutex);

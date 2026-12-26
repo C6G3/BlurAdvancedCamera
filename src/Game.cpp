@@ -13,6 +13,7 @@ constexpr float kHeadSide = 0.398f;
 constexpr float kEyesUp = 0.83f, kEyesForward = -0.05f;
 
 constexpr float kNearInside = 0.04f; ///< in the car, things may be this near
+constexpr auto kReading = 500ms;     ///< so often it looks whether the settings have changed
 constexpr auto kPause = 1s;          ///< no picture for so long: there was a menu, and the key and the mouse were meant for that
 
 Pose poseOf(const blur::Camera& camera) { return {camera.position, axesOf(camera.turn), camera.fieldOfView}; }
@@ -30,6 +31,19 @@ Game::Game(const SettingsFile& file)
     : m_file(file), m_views(file.load(), [this](const Vec3& from, const Vec3& to) { return blur::freeWay(*m_vehicle, from, to); }),
       m_input(m_views.settings().key)
 {
+    readSettings();
+}
+
+/// Also called when somebody has changed the file while the game runs.
+void Game::readSettings()
+{
+    m_views.setSettings(m_file.load());
+    const Settings& settings = m_views.settings();
+    m_input.setKey(settings.key);
+    m_hidden = (settings.interior.showsHead ? 0u : blur::kHead) | (settings.interior.showsArms ? 0u : blur::kArms)
+             | (settings.interior.showsBody ? 0u : blur::kBody);
+    if (m_vehicle != nullptr)
+        meetCar();
 }
 
 /// The player has another car, or a race begins. The file is read again for it: BlurAddOns may have written there meanwhile.
@@ -140,6 +154,11 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     if (time - m_last > kPause)
         m_input.take();
     m_last = time;
+    if (!m_moving && time - m_read > kReading) {
+        m_read = time;
+        if (m_file.hasChanged())
+            readSettings();
+    }
 
     const bool playerDrives = feed->mayChange && feed->isShown;
     const Input::News news = m_input.take();

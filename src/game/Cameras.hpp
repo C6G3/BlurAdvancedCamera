@@ -146,17 +146,44 @@ inline const Skin* driverOf(const Vehicle& vehicle)
     return driver != nullptr && driver->figure != nullptr ? reinterpret_cast<const Skin*>(driver->figure + kSkinInFigure) : nullptr;
 }
 
-/// Takes the head of a driver away for this picture: all of its skin goes to one point inside his collar.
-inline void hideHead(const Skin& skin)
+/// What is left out of a figure, in any combination.
+enum Part : unsigned {
+    kHead = 1,
+    kArms = 2, ///< with the hands
+    kBody = 4, ///< with the legs and the belts
+};
+
+/// Leaves parts of a driver out of this picture. The skin of a bone all goes to one point, and those points are inside of
+/// what is still there: in the collar, or where the arms begin. Without the body they are all on the line between these two,
+/// so that the skin in between has no area either.
+inline void hide(const Skin& skin, unsigned parts)
 {
-    // Every driver has the same bones: igm_driver_ml.skeleton. The neck begins here, as the figure was made.
-    constexpr std::uint32_t kBones = 32, kNeck = 12, kHead = 15, kTopOfHead = 16;
-    constexpr Vec3 kCollar{0, 1.433f, -0.052f};
+    // Every driver has the same 32 bones: igm_driver_ml.skeleton.
+    enum : std::uint32_t { kRoot = 0, kNeck = 12, kLeftShoulder, kRightShoulder, kSkull, kCrown, kLeftArm, kRightArm = 23, kRightLeg = 29, kBones = 32 };
     if (skin.count != kBones || skin.bones == nullptr)
         return;
-    const Skin::Bone& neck = skin.bones[kNeck];
-    const Vec3 collar = neck.right * kCollar.x + neck.up * kCollar.y + neck.forward * kCollar.z + neck.middle;
-    skin.bones[kHead] = skin.bones[kTopOfHead] = {{}, {}, {}, collar};
+    const auto now = [&skin](std::uint32_t bone, const Vec3& asMade) {
+        const Skin::Bone& moved = skin.bones[bone];
+        return moved.right * asMade.x + moved.up * asMade.y + moved.forward * asMade.z + moved.middle;
+    };
+    const auto shrink = [&skin](std::uint32_t first, std::uint32_t end, const Vec3& point) {
+        for (std::uint32_t bone = first; bone < end; ++bone)
+            skin.bones[bone] = {{}, {}, {}, point};
+    };
+    const Vec3 left = now(kLeftArm, {0.165f, 1.372f, -0.04f}), right = now(kRightArm, {-0.165f, 1.372f, -0.04f});
+    const Vec3 collar = (parts & kBody) != 0 ? (left + right) * 0.5f : now(kNeck, {0, 1.433f, -0.052f});
+    if ((parts & kHead) != 0)
+        shrink(kSkull, kLeftArm, collar);
+    if ((parts & kArms) != 0) {
+        shrink(kLeftArm, kRightArm, left);
+        shrink(kRightArm, kRightLeg, right);
+    }
+    if ((parts & kBody) != 0) {
+        shrink(kRoot, kLeftShoulder, collar);
+        shrink(kLeftShoulder, kRightShoulder, left);
+        shrink(kRightShoulder, kSkull, right);
+        shrink(kRightLeg, kBones, collar);
+    }
 }
 
 /// How much of the way from one point to another is free for a camera of this car, 0 to 1. Cars don't count, and neither

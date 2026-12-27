@@ -1,6 +1,7 @@
 #pragma once
-// What the plugins of the players in a race say to each other: how it goes through the game's own connection between them, and how often. It is
-// the same in the players' own network and online. Whoever doesn't have the plugin doesn't notice anything of it.
+// What the plugins of the players in a race say to each other: how it goes through the game's own connection between them, and how often. That
+// connection is the same in the players' own network and online, but online nothing is said: see kTripsOnline in Game.cpp. Whoever doesn't have
+// the plugin doesn't notice anything of it.
 
 #include "Others.hpp"
 

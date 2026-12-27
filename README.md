@@ -114,8 +114,8 @@ What you can do stands on the screen.
 
 ![A player beside his car, and riding along with him](docs/with%20others.jpg)
 
-In a race over your local network or online, everybody who has this plugin sees the others get out, walk and get in. Whoever walks has
-his name over his head.
+In a race over your local network, everybody who has this plugin sees the others get out, walk and get in. Whoever walks has his name over
+his head.
 
 **Their cars are open to you, too:**
 
@@ -133,8 +133,11 @@ your car stand there while you are out of it. With [BlurTriggers](https://github
 doors that one of you opens.
 
 Good to know: while you drive another car, the display of the race still shows the speed and the place of your own. All of this is
-tried with two players on a local network. If you play with more, or online, please
+tried with two players on a local network. If you play with more, please
 [say how it went](https://github.com/C6G3/BlurAdvancedCamera/issues).
+
+**Online you stay in your car.** The views, looking around and the free camera work there, but nobody gets out, drives another car or has a
+computer driver. The servers belong to others, who are strict about cheating, and nobody shall lose his account over this.
 
 ## Install
 

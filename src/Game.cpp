@@ -27,7 +27,12 @@ constexpr float kFaster = 1.25f;     ///< times as fast for one notch of the whe
 constexpr float kZoom = 0.93f;       ///< of the photo mode, for one notch: so much of the view is left
 constexpr float kPhotoSeconds = 1.0f / 30; ///< the photo mode moves its camera as if every picture took so long
 constexpr float kPhotoInCar = 0.08f; ///< it is made for the street: so much of its speed is left between the seats
-constexpr float kHintSeconds = 12, kSpeedSeconds = 2.5f, kSeatSeconds = 9;
+constexpr float kHintSeconds = 12, kSpeedSeconds = 2.5f, kSeatSeconds = 9, kNoSeconds = 5;
+
+/// Races online go through the servers of others, who are strict about cheating, and nobody shall lose his account over this plugin. So one has
+/// only the views there: nobody gets out, no computer drives for him, and the other players are told nothing. All of it is made for online as
+/// well. Should the people of those servers agree, this is the only thing to change.
+constexpr bool kTripsOnline = false;
 
 constexpr float kNameHigh = 0.46f;       ///< metres above the neck: there his name begins
 constexpr float kNameNear = 12, kNameFar = 70, kNameGone = 90; ///< metres: up to the first it is whole, farther away smaller, and then it goes
@@ -329,9 +334,13 @@ void Game::meetTrip(blur::Cameras& cameras, float seconds)
     const bool wasOnFoot = m_trip.isOnFoot();
     if (!wasOnFoot)
         m_trip.setNearness(nearnessOf(m_views.view()));
-    const std::optional<Trip::Session> with = session();
+    m_staysInCar = blur::isOnline() && !kTripsOnline;
+    const std::optional<Trip::Session> with = m_staysInCar ? std::nullopt : session();
     m_isTogether = with && !with->players.empty();
-    m_trip.update(cameras, seconds, m_news, m_isRace && m_playerDrives && !m_isFree, m_views.settings(), *m_vehicle, m_eyes, with);
+    const bool hears = m_isRace && m_playerDrives && !m_isFree;
+    if (m_staysInCar && hears && (m_news.foot.gets > 0 || m_news.foot.ridesAlong > 0))
+        m_refused = m_last;
+    m_trip.update(cameras, seconds, m_news, hears && !m_staysInCar, m_views.settings(), *m_vehicle, m_eyes, with);
     const Nearness nearness = m_trip.nearness();
     if (!wasOnFoot || m_trip.isOnFoot() || nearness == nearnessOf(m_views.view()))
         return;
@@ -632,6 +641,11 @@ void Game::showHint()
         shown = m_trip.beside() ? std::max(whole, 1.0f) : whole;
         if (shown > 0)
             m_hint = hintOfTrip(whole > 0);
+    }
+    else if (m_isRace && !m_isFree && m_staysInCar && !m_hidesDisplays) {
+        shown = shownOf(time - m_refused, kNoSeconds);
+        if (shown > 0)
+            m_hint = {.title = "Online race", .rows = {{{}, "Getting out is switched off online"}}};
     }
     if (shown > 0)
         m_painter.begin();

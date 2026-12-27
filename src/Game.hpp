@@ -113,6 +113,7 @@ private:
     Trip m_trip;
     Talk m_talk;
     bool m_isTogether = false; ///< there are others in this race, and the player wants them to see him
+    bool m_staysInCar = false; ///< the race is online: see kTripsOnline
 
     blur::Feed* m_feed = nullptr;             ///< the first player's
     const blur::Vehicle* m_vehicle = nullptr; ///< his car in this race
@@ -152,6 +153,7 @@ private:
     float m_even = 0, m_late = 0; ///< see evenly()
 
     Clock::time_point m_last{}; ///< when the last picture was
+    Clock::time_point m_refused{}; ///< when he wanted to get out and couldn't, because he is online
     Clock::time_point m_read{}; ///< when the settings were looked at
     Clock::time_point m_traced{};
 };

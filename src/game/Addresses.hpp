@@ -115,13 +115,14 @@ inline constexpr std::uintptr_t kDisplayCamera = 0x01166A30;
 inline constexpr std::uintptr_t kShapes = 0x01160F38;
 inline constexpr std::uintptr_t kTurnShape = 0x0077E560;
 
-/// The rules of a race, with its grid; and the network: whether it runs, and where the objects of it are: all of it, its session, and its half
-/// for races.
+/// The rules of a race, with its grid; and the network: whether it runs, and where the objects of it are: all of it, its session, and its halves
+/// for races and for parties.
 inline constexpr std::uintptr_t kRules = 0x0111EDBC;
 inline constexpr std::uintptr_t kNetRunning = 0x011B4528;
 inline constexpr std::uintptr_t kNetwork = 0x011B452C;
 inline constexpr std::uintptr_t kNetSession = 0x011B4530;
 inline constexpr std::uintptr_t kNetRace = 0x011B4550;
+inline constexpr std::uintptr_t kNetParty = 0x011B4554;
 
 /// Once per picture, between receiving and sending (the network's half for races in ECX, seconds).
 inline constexpr std::uintptr_t kNetStep = 0x00B3EAF0;

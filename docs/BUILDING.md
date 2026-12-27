@@ -51,7 +51,7 @@ that camera's place. Everything the game does with a camera afterwards works on:
   15 times in a second for somebody who walks and once in a while for the others, and `src/Others` keeps what the others have said, and makes
   smooth steps out of it. The game itself does nothing with such messages, so nobody needs the plugin. A car always moves on the PC of its own
   player; a guest at its wheel sends his throttle, brake and steering there, and what comes back is the car as everybody sees it. Who may
-  drive is decided on that PC as well.
+  drive is decided on that PC as well. Online all of this is off, and nobody gets out: the constant `kTripsOnline` in `src/Game.cpp`.
 - **A mistake of the game's** could make it crash when the camera followed any other car than the player's: it asked for a picture of the player
   number -1. The plugin asks for the first one instead.
 - **The mark on the map** is laid over the finished picture as well. Whenever the game draws its round map, the plugin works out with the

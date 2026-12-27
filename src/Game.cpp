@@ -46,8 +46,14 @@ Vec3 eyesOf(const blur::CarRecord& car)
     return car.driver + Vec3{side, kEyesUp, kEyesForward};
 }
 
-/// On foot and in the car the camera is equally close.
-Nearness nearnessOf(View view) { return view == View::Interior ? Nearness::Eyes : view == View::Far ? Nearness::Far : Nearness::Close; }
+/// "from your eyes, far, close", in the player's order.
+std::string namesOf(const std::vector<Nearness>& all)
+{
+    std::string names;
+    for (const Nearness one : all)
+        names += (names.empty() ? "" : ", ") + std::string(one == Nearness::Eyes ? "from your eyes" : one == Nearness::Far ? "far" : "close");
+    return names;
+}
 
 /// The name of a player as the game keeps it, for everything here.
 std::string nameOf(const blur::NetPlayer& player)
@@ -418,11 +424,7 @@ void Game::showNames(const Pose& pose, float seconds)
     m_painter.showNames(std::move(names));
 }
 
-void Game::nextNearness()
-{
-    const Nearness nearness = m_trip.nearness();
-    m_trip.setNearness(nearness == Nearness::Eyes ? Nearness::Close : nearness == Nearness::Close ? Nearness::Far : Nearness::Eyes);
-}
+void Game::nextNearness() { m_trip.setNearness(nextOf(m_trip.nearness(), m_views.settings().order)); }
 
 /// What the player sees next.
 void Game::put(const Result& result)
@@ -615,7 +617,7 @@ Hint Game::hintOfTrip(bool isWhole) const
         const Hint::Press look = pressOf(foot.mouseAlone ? 0 : settings.mouse.button);
         for (const Hint::Row& row : {Hint::Row{{pressOf(foot.keys[kAhead]), pressOf(foot.keys[kToLeft]), pressOf(foot.keys[kBack]), pressOf(foot.keys[kToRight])}, "walk"},
                                      Hint::Row{{pressOf(foot.sprints)}, "sprint"}, Hint::Row{{pressOf(foot.crouches)}, "crouch"}, Hint::Row{{pressOf(foot.jumps)}, "jump"},
-                                     Hint::Row{{look}, "look around"}, Hint::Row{{pressOf(settings.key)}, "camera: from your eyes, close, far"}})
+                                     Hint::Row{{look}, "look around"}, Hint::Row{{pressOf(settings.key)}, "camera: " + namesOf(nearnessesIn(settings.order))}})
             hint.rows.push_back(row);
         hint.rows.push_back(home);
         if (foot.carsStop && m_trip.hasComputers())

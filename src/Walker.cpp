@@ -30,6 +30,28 @@ float approach(float value, float aim, float most) { return value + std::clamp(a
 
 } // namespace
 
+Nearness nearnessOf(View view) { return view == View::Interior ? Nearness::Eyes : view == View::Far ? Nearness::Far : Nearness::Close; }
+
+std::vector<Nearness> nearnessesIn(const std::vector<View>& order)
+{
+    std::vector<Nearness> all;
+    const auto add = [&all](Nearness one) {
+        if (std::ranges::find(all, one) == all.end())
+            all.push_back(one);
+    };
+    for (const View view : order)
+        add(nearnessOf(view));
+    for (const Nearness one : {Nearness::Eyes, Nearness::Far, Nearness::Close}) // what he has left out in his car he may still want here
+        add(one);
+    return all;
+}
+
+Nearness nextOf(Nearness now, const std::vector<View>& order)
+{
+    const std::vector<Nearness> all = nearnessesIn(order);
+    return all[static_cast<std::size_t>(std::ranges::find(all, now) - all.begin() + 1) % all.size()];
+}
+
 void Walker::begin(const Vec3& place, const Vec3& forward, const Vec3& velocity)
 {
     m_place = place;

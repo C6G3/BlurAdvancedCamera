@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <span>
+#include <vector>
 
 namespace camera {
 
@@ -21,6 +22,13 @@ using Feeler = std::function<Contact(const Vec3& from, const Vec3& to)>;
 
 /// How near the camera is: in his eyes, close behind him, or farther away.
 enum class Nearness { Eyes, Close, Far };
+
+/// On foot and in the car the camera is equally near. The game's own view and the close one are the same on foot.
+Nearness nearnessOf(View view);
+/// All three, in the order that the player has chosen for the views of his car: on foot his key goes through them as it does there.
+std::vector<Nearness> nearnessesIn(const std::vector<View>& order);
+/// The one after this.
+Nearness nextOf(Nearness now, const std::vector<View>& order);
 
 class Walker {
 public:

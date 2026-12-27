@@ -80,7 +80,7 @@ car it is far behind you.
 | Ctrl | crouch |
 | Space | jump |
 | right mouse button and the mouse | look around |
-| C | the camera: from your eyes, close, far |
+| C | the camera: from your eyes, far, close. In the same order as in the car |
 | F beside a car | get in and drive |
 | Alt and F beside a car | get in as a passenger |
 | Tab | back to the wheel of your own car at once, from anywhere |

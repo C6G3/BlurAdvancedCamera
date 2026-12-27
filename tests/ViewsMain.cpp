@@ -163,6 +163,13 @@ void newSettings()
     check(views.view() == View::Far && length(changed.pose.position - now.car.position) > before * 1.3f, "new settings count at once, and the view stays");
     views.next();
     check(views.view() == View::Normal, "... with the new order");
+
+    const std::vector<View> usual = Settings{}.order;
+    check(nextOf(Nearness::Eyes, usual) == Nearness::Far && nextOf(Nearness::Far, usual) == Nearness::Close && nextOf(Nearness::Close, usual) == Nearness::Eyes,
+          "on foot the camera goes through the same order as in the car");
+    const std::vector other{View::Close, View::Normal, View::Interior};
+    check(nearnessesIn(other) == std::vector{Nearness::Close, Nearness::Eyes, Nearness::Far} && nextOf(Nearness::Far, other) == Nearness::Close,
+          "... also through one of the player's own, and none of the three is missing");
 }
 
 void normal()

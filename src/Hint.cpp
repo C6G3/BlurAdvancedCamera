@@ -1,6 +1,6 @@
 #include "Hint.hpp"
 
-#include <windows.h>
+#include "Letters.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,75 +15,6 @@ constexpr Colour kKeyTop{0.25f, 0.27f, 0.29f}, kKeyBottom{0.42f, 0.44f, 0.46f}, 
 
 // Sizes on a screen with 1080 lines.
 constexpr float kTitleHigh = 34, kRowHigh = 32, kEnd = 9, kPadding = 18, kKeyHigh = 25, kBetweenKeys = 4, kBetweenColumns = 14, kFading = 46;
-
-std::wstring wide(const std::string& text)
-{
-    std::wstring result(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0)), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), static_cast<int>(result.size()));
-    return result;
-}
-
-/// Letters, as how much of each pixel they cover.
-class Letters {
-public:
-    Letters(const std::string& utf8, const wchar_t* face, int weight, float height)
-    {
-        // Windows draws them four times as large; the average of 16 of its pixels gives soft and even edges.
-        const std::wstring text = wide(utf8);
-        const HDC dc = CreateCompatibleDC(nullptr);
-        const HFONT font = CreateFontW(-static_cast<int>(std::lround(height * kFine)), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                       OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
-        const HGDIOBJ oldFont = SelectObject(dc, font);
-        SIZE size{};
-        const int count = static_cast<int>(text.size());
-        GetTextExtentPoint32W(dc, text.data(), count, &size);
-        m_width = std::clamp<int>(size.cx / kFine + 2, 1, 2000);
-        m_height = std::clamp<int>(size.cy / kFine + 1, 1, 400);
-
-        BITMAPINFO info{};
-        info.bmiHeader = {sizeof(BITMAPINFOHEADER), m_width * kFine, -m_height * kFine, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-        void* bits = nullptr;
-        const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        m_cover.resize(static_cast<std::size_t>(m_width) * m_height);
-        if (bitmap != nullptr) {
-            const HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
-            SetTextColor(dc, RGB(255, 255, 255));
-            SetBkMode(dc, TRANSPARENT);
-            TextOutW(dc, kFine / 2, 0, text.data(), count);
-            GdiFlush();
-            const auto* pixels = static_cast<const std::uint32_t*>(bits);
-            for (int y = 0; y < m_height * kFine; ++y)
-                for (int x = 0; x < m_width * kFine; ++x)
-                    m_cover[y / kFine * m_width + x / kFine] += static_cast<float>(pixels[y * m_width * kFine + x] >> 8 & 255) / (255.0f * kFine * kFine);
-            SelectObject(dc, oldBitmap);
-            DeleteObject(bitmap);
-        }
-        SelectObject(dc, oldFont);
-        DeleteObject(font);
-        DeleteDC(dc);
-    }
-
-    float width() const { return static_cast<float>(m_width); }
-
-    /// With its middle at this height.
-    void draw(Canvas& canvas, float left, float middle, const Colour& colour) const
-    {
-        const float x0 = std::round(left), y0 = std::round(middle - static_cast<float>(m_height) / 2);
-        const Box where{x0, y0, x0 + static_cast<float>(m_width), y0 + static_cast<float>(m_height)};
-        canvas.paint(where, [&](float x, float y) { return cover(x - x0, y - y0); }, [&](float, float) { return colour; });
-    }
-
-private:
-    float cover(float x, float y) const
-    {
-        const int column = static_cast<int>(std::floor(x)), row = static_cast<int>(std::floor(y));
-        return column >= 0 && column < m_width && row >= 0 && row < m_height ? m_cover[row * m_width + column] : 0;
-    }
-
-    static constexpr int kFine = 4;
-    int m_width = 0, m_height = 0;
-    std::vector<float> m_cover;
-};
 
 /// A key, or the mouse, as the game shows them in its menus.
 class Symbol {

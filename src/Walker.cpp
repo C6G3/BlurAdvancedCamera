@@ -102,7 +102,8 @@ void Walker::walk(float seconds, const Wish& wish, const Settings::Foot& foot)
     m_movement.speed = isDown() ? 0 : speed;
     m_movement.crouch = approach(m_movement.crouch, wish.crouches ? 1.0f : 0.0f, seconds / 0.22f);
     const float steps = dot(way, axes().forward) < -0.3f ? -1.0f : 1.0f; // backwards
-    m_movement.phase += m_movement.speed > 0.05f ? steps * stepsPerSecond(speed, m_movement.crouch) * seconds : 0;
+    m_steps = m_movement.speed > 0.05f ? steps * stepsPerSecond(speed, m_movement.crouch) : 0;
+    m_movement.phase += m_steps * seconds;
     m_movement.phase -= std::floor(m_movement.phase);
 }
 

@@ -5,8 +5,11 @@
 #include "Hint.hpp"
 #include "Input.hpp"
 #include "Keys.hpp"
+#include "Letters.hpp"
 #include "Mark.hpp"
+#include "Others.hpp"
 #include "Settings.hpp"
+#include "Talk.hpp"
 #include "Views.hpp"
 #include "Figures.hpp"
 #include "Walker.hpp"
@@ -20,6 +23,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <random>
 #include <span>
@@ -872,6 +876,221 @@ void panel(const char* folder)
     }
 }
 
+/// What the plugins of two players say to each other, and that nothing else is taken for it.
+void talking()
+{
+    std::vector<std::vector<std::byte>> said;
+    std::vector<std::optional<std::uint8_t>> whom;
+    const Talk::Send send = [&](std::span<const std::byte> message, std::optional<std::uint8_t> to) {
+        said.emplace_back(message.begin(), message.end());
+        whom.push_back(to);
+    };
+    const auto forSeconds = [&](Talk& talk, float seconds) {
+        said.clear();
+        whom.clear();
+        for (int i = 0; i < static_cast<int>(seconds * 60); ++i)
+            talk.step(1.0f / 60, send);
+        return said.size();
+    };
+
+    Talk talk;
+    check(forSeconds(talk, 2) == 0, "who isn't in a race says nothing");
+    Report report;
+    report.car = 3;
+    talk.set(report);
+    const std::size_t first = forSeconds(talk, 1);
+    check(first >= 5 && first <= 8 && forSeconds(talk, 10) <= 11, "at the wheel of his own car: some words at first, and then one a second");
+    report.place = Place::Seat;
+    report.seat = Seat::RearLeft;
+    report.car = 7;
+    report.lends = true;
+    talk.set(report);
+    talk.step(1.0f / 60, send);
+    std::optional<Talk::Word> word = Talk::understand(said.back());
+    const Report* heard = word ? std::get_if<Report>(&word->what) : nullptr;
+    check(said.size() > 0 && heard != nullptr && heard->place == Place::Seat && heard->seat == Seat::RearLeft && heard->car == 7 && heard->lends,
+          "a change is said at once, and understood");
+
+    report = {.place = Place::Foot, .car = 7, .lends = true, .at = {1234.5f, -3, 8}, .velocity = {1, 0, -6}, .yaw = -3, .steps = 1.4f,
+              .movement = {.time = 50, .phase = 0.3f, .speed = 6.1f, .crouch = 0.5f, .turning = -2, .lookRight = 0.7f, .down = 1, .onFace = true}};
+    talk.set(report);
+    const std::size_t onFoot = forSeconds(talk, 2);
+    word = Talk::understand(said.back());
+    heard = word ? std::get_if<Report>(&word->what) : nullptr;
+    check(onFoot >= 27 && onFoot <= 32 && said.back().size() < 100, "on foot he says 15 times a second where he is, in less than 100 bytes");
+    check(heard != nullptr && near(heard->at, report.at) && near(heard->velocity, report.velocity) && near(heard->yaw, -3) && near(heard->steps, 1.4f) && heard->lends
+              && near(heard->movement.speed, 6.1f) && near(heard->movement.turning, -2) && near(heard->movement.down, 1) && heard->movement.onFace,
+          "... and how he moves");
+
+    talk.set(Report{.place = Place::Wheel, .car = 7}, Steering{7, true, 1, 0, -0.25f, 0.5f}, std::uint8_t{7});
+    const std::size_t steers = forSeconds(talk, 1);
+    word = Talk::understand(said.back());
+    const Steering* steering = word ? std::get_if<Steering>(&word->what) : nullptr;
+    check(steers > 30 && steering != nullptr && whom.back() == std::uint8_t{7} && steering->car == 7 && steering->handbrake && near(steering->throttle, 1)
+              && near(steering->steering, -0.25f) && near(steering->lean, 0.5f), "his steering goes 30 times a second to the player whose car it is");
+
+    // Nobody knows what comes out of a network.
+    talk.set(report);
+    talk.step(1, send);
+    const std::vector<std::byte> good = said.back();
+    int refused = 0;
+    for (std::size_t size = 0; size < good.size(); ++size)
+        refused += Talk::understand(std::span(good).first(size)) ? 0 : 1;
+    check(refused == static_cast<int>(good.size()), "half a message is none");
+    std::mt19937 random(7);
+    bool isSane = true;
+    for (int i = 0; i < 200000; ++i) {
+        std::vector<std::byte> bytes = good;
+        for (int j = 0; j < 1 + i % 5; ++j)
+            bytes[random() % bytes.size()] = static_cast<std::byte>(random());
+        if (const auto got = Talk::understand(bytes))
+            if (const auto* one = std::get_if<Report>(&got->what); one != nullptr && one->place == Place::Foot)
+                isSane = isSane && length(one->at) < 2e5f && length(one->velocity) < 400 && std::abs(one->yaw) <= 4 && one->movement.down >= 0 && one->movement.down <= 1
+                      && one->movement.speed >= 0 && one->movement.speed < 201 && std::isfinite(one->movement.phase);
+    }
+    check(isSane, "whatever comes, nothing impossible gets through");
+}
+
+/// Four players: 1 has a car and two computers' cars, 2 is the one who sits here, 3 and 5 are others. 4 doesn't have the plugin.
+void company()
+{
+    const std::vector<Others::Known> players{{1, 1, "Kim"}, {3, 2, "Lee"}, {4, 3, "Max"}, {5, 4, "Noa"}};
+    constexpr std::uint8_t kBot = 9;
+    Others others;
+    std::uint16_t count = 0;
+    std::map<std::uint8_t, Report> now{{1, {.car = 1, .lends = true}}, {3, {.car = 3, .lends = true}}, {5, {.car = 5}}};
+    Others::Self self{.number = 2, .drives = std::uint8_t{2}};
+    const auto pass = [&](float seconds) {
+        ++count;
+        for (const auto& [number, report] : now)
+            others.hear(number, count, report);
+        for (float left = seconds; left > 0; left -= 1.0f / 60)
+            others.update(1.0f / 60, self, players);
+    };
+    pass(0.1f);
+    check(others.player(1)->name == "Kim" && others.player(2) == nullptr && others.player(kBot) == nullptr, "everybody knows whose a car is");
+    check(others.mayDrive(2) && !others.mayDrive(1) && !others.mayDrive(4), "nobody can drive a car whose player is in it, or of whom one hears nothing");
+    check(others.mayDrive(kBot, std::uint8_t{2}) && others.mayDrive(kBot, std::uint8_t{1}), "... but a computer's, here and on another PC");
+    check(!others.mayDrive(kBot, std::uint8_t{4}), "... unless nobody there would understand it");
+
+    now[1].place = Place::Foot;
+    now[5].place = Place::Foot;
+    pass(0.1f);
+    check(others.mayDrive(1) && !others.mayDrive(5), "his player has got out: now one can, when he lends it");
+    now[1].place = Place::Seat; // of his own car
+    now[1].seat = Seat::Front;
+    pass(0.1f);
+    check(others.mayDrive(1), "... or when he only rides along in it");
+
+    self.drives = std::uint8_t{1};
+    pass(0.1f);
+    check(others.mayDrive(1), "who has taken the wheel keeps it");
+    now[3] = {.place = Place::Wheel, .car = 1, .lends = true};
+    pass(0.1f);
+    check(others.mayDrive(1) && others.seatOf(*others.player(3)) == Seat::Front, "two at the same moment: it is the one with the lower number");
+    self.number = 6;
+    pass(0.1f);
+    check(!others.mayDrive(1) && others.seatOf(*others.player(3)) == Seat::Wheel, "... on both PCs");
+    self = {.number = 2, .drives = std::nullopt};
+    pass(0.1f);
+    check(!others.mayDrive(1) && others.guestAt(1)->number == 3, "nobody can throw out another guest");
+    now[1] = {.car = 1, .lends = true};
+    pass(0.1f);
+    check(others.seatOf(*others.player(3)) == Seat::Front && !others.mayDrive(1), "his player is back: the guest moves over");
+    now[3] = {.place = Place::Wheel, .car = 2, .lends = true};
+    self.drives = std::uint8_t{2};
+    pass(0.1f);
+    check(others.seatOf(*others.player(3)) == Seat::Front, "... in the car of the player here as well");
+    self.drives.reset();
+    pass(0.1f);
+    check(others.seatOf(*others.player(3)) == Seat::Wheel && others.wheelOf(2).isTaken && !others.wheelOf(2).steering, "who drives it but says nothing about how lets it roll");
+    others.hear(3, 100, Steering{.car = 2, .throttle = 0.5f});
+    pass(0.1f);
+    check(others.wheelOf(2).steering && near(others.wheelOf(2).steering->throttle, 0.5f) && !others.wheelOf(1).isTaken, "... and otherwise it does what he wants");
+    others.hear(3, 99, Steering{.car = 2, .throttle = 1});
+    check(near(others.wheelOf(2).steering->throttle, 0.5f), "what comes too late doesn't count");
+    pass(0.6f);
+    check(!others.wheelOf(2).steering, "after half a second without a word nobody steers");
+    for (int i = 0; i < 300; ++i)
+        others.update(1.0f / 60, self, players);
+    check(!others.player(3)->isHeard && !others.guestAt(2), "whoever says nothing for long is where the game has him");
+    others.hear(3, 1, now[3]);
+    others.update(1.0f / 60, self, players);
+    check(others.player(3)->isHeard, "... and who has started anew is heard again");
+    others.forget();
+    check(others.all().empty(), "after the race everything is forgotten");
+}
+
+/// Somebody walks on another PC. His words come 15 times a second, not evenly, and a fifth of them never.
+void farAway()
+{
+    const std::vector<Others::Known> players{{3, 1, "Lee"}};
+    const Others::Self self{.number = 2, .drives = std::uint8_t{2}};
+    std::mt19937 random(3);
+    std::uniform_real_distribution<float> any(0, 1);
+    Walker walker([](const Vec3& from, const Vec3& to) { return Contact{from.y > 0 && to.y < 0 ? from.y / (from.y - to.y) : 1.0f, kUp}; },
+                  [](const Vec3&, const Vec3&) { return 1.0f; });
+    walker.begin({10, 0, 10}, {0, 0, 1});
+    struct Late {
+        float at;
+        std::uint16_t count;
+        Report report;
+    };
+    std::vector<Late> onTheWay;
+    Others others;
+    const Settings settings;
+    float time = 0, sinceWord = 1, farthest = 0, jerk = 0, step = 0;
+    std::uint16_t count = 0;
+    std::optional<Vec3> before, moved;
+    std::optional<float> phase;
+    for (int picture = 0; picture < 60 * 20; ++picture) {
+        constexpr float kPicture = 1.0f / 60;
+        time += kPicture;
+        const int part = picture / 120 % 5; // runs, stands, walks aside, crouches, runs back
+        walker.update(kPicture, {.right = part == 2 ? 1.0f : 0.0f, .ahead = part == 0 || part == 3 ? 1.0f : part == 4 ? -1.0f : 0.0f, .sprints = part == 0 || part == 4, .crouches = part == 3},
+                      settings.foot, settings.mouse, {});
+        if ((sinceWord += kPicture) >= 1.0f / 15) {
+            sinceWord = 0;
+            if (any(random) > 0.2f)
+                onTheWay.push_back({time + 0.02f + 0.05f * any(random), ++count,
+                                    {.place = Place::Foot, .car = 3, .at = walker.place(), .velocity = walker.velocity(), .yaw = walker.yaw(), .steps = walker.steps(), .movement = walker.movement()}});
+        }
+        std::erase_if(onTheWay, [&](const Late& late) {
+            if (late.at > time)
+                return false;
+            others.hear(3, late.count, late.report);
+            return true;
+        });
+        others.update(kPicture, self, players);
+        const Others::One& one = others.all().front();
+        if (!one.isOnFoot() || picture < 60)
+            continue;
+        farthest = std::max(farthest, length(one.at - walker.place()));
+        if (before) {
+            const Vec3 now = one.at - *before;
+            if (moved)
+                jerk = std::max(jerk, length(now - *moved));
+            moved = now;
+        }
+        before = one.at;
+        if (phase)
+            step = std::max(step, std::abs(std::remainder(one.movement.phase - *phase, 1.0f)));
+        phase = one.movement.phase;
+    }
+    check(farthest < 1.3f, std::format("who walks far away is seen where he is (at most {:.2f} m beside it)", farthest).c_str());
+    check(jerk < 0.06f, std::format("... without jerks (at most {:.0f} mm from one picture to the next)", jerk * 1000).c_str());
+    check(step < 0.12f, std::format("... and his legs don't jump ({:.2f} of two steps)", step).c_str());
+
+    const Drawing name = drawName("Twin 2", 1), larger = drawName("Twin 2", 2);
+    int bright = 0, dark = 0;
+    for (const std::uint32_t pixel : name.pixels) {
+        bright += (pixel >> 8 & 255) > 220;
+        dark += pixel >> 24 > 100 && (pixel >> 8 & 255) < 40;
+    }
+    check(name.width > 50 && name.width < 110 && name.height > 20 && name.height < 50 && larger.width > 1.7f * name.width && bright > 100 && dark > 200,
+          "his name is white with a dark edge");
+}
+
 /// The round map: where it shows a place, and what is drawn there. The numbers are from the game, at 1920 x 1080.
 void map(const char* folder)
 {
@@ -1014,6 +1233,9 @@ int main(int count, char** words)
     walking(count > 1 ? words[1] : nullptr);
     panel(count > 1 ? words[1] : nullptr);
     map(count > 1 ? words[1] : nullptr);
+    talking();
+    company();
+    farAway();
     olderFile();
     files();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);

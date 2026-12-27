@@ -294,6 +294,10 @@ Settings SettingsFile::load() const
     settings.foot.carOnMap = yes(L"OnFoot", L"CarOnMap", settings.foot.carOnMap);
     settings.foot.hint = yes(L"OnFoot", L"Hint", settings.foot.hint);
 
+    settings.players.together = yes(L"Players", L"Together", settings.players.together);
+    settings.players.lendCar = yes(L"Players", L"LendCar", settings.players.lendCar);
+    settings.players.names = yes(L"Players", L"Names", settings.players.names);
+
     settings.trace = yes(L"Views", L"Trace", settings.trace);
     return settings;
 }

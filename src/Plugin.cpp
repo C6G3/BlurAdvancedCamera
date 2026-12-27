@@ -33,8 +33,11 @@ void(__fastcall* g_pollKeyboard)(char*, void*) = nullptr;
 bool(__fastcall* g_tellCar)(const blur::Vehicle*, void*, const blur::Message*) = nullptr;
 void(__fastcall* g_lookAfterCar)(blur::Rescue*, void*) = nullptr;
 void(__fastcall* g_moveDrivers)(void*, void*, float) = nullptr;
+void*(__fastcall* g_projectionOf)(void*, void*, void*, int, void*, float) = nullptr;
 void(__fastcall* g_moveMap)(blur::Map*, void*) = nullptr;
 void(__fastcall* g_drawMap)(blur::Map*, void*) = nullptr;
+void(__fastcall* g_netStep)(blur::NetRace*, void*, float) = nullptr;
+bool(__fastcall* g_hearOnce)(blur::NetRace*, void*, const blur::NetMessage*, std::uint32_t, const void*, std::uint32_t, void*) = nullptr;
 
 /// After a mistake the plugin does nothing more, and the game goes on with its own cameras.
 template <class Callable>
@@ -107,6 +110,12 @@ void __fastcall onLookAfterCar(blur::Rescue* rescue, void* unused)
         g_lookAfterCar(rescue, unused);
 }
 
+/// A mistake of the game's that made it crash now and then, as soon as its cameras followed a car that isn't the player's.
+void* __fastcall onProjectionOf(void* camera, void* unused, void* projection, int player, void* more, float last)
+{
+    return g_projectionOf(camera, unused, projection, player < 0 ? 0 : player, more, last);
+}
+
 void __fastcall onMoveDrivers(void* drivers, void* unused, float seconds)
 {
     carefully("The picture", [&] { g_game->onDrivers(); });
@@ -125,6 +134,19 @@ void __fastcall onDrawMap(blur::Map* map, void* unused)
 {
     g_drawMap(map, unused);
     carefully("The map", [&] { g_game->onMap(*map); });
+}
+
+void __fastcall onNetStep(blur::NetRace* race, void* unused, float seconds)
+{
+    g_netStep(race, unused, seconds);
+    carefully("The network", [&] { g_game->onNetwork(seconds); });
+}
+
+bool __fastcall onHearOnce(blur::NetRace* race, void* unused, const blur::NetMessage* message, std::uint32_t kind, const void* from, std::uint32_t sender, void* more)
+{
+    bool isOurs = false;
+    carefully("A message of another player", [&] { isOurs = g_game->onMessage(*message, static_cast<std::uint8_t>(kind), static_cast<std::uint8_t>(sender)); });
+    return isOurs || g_hearOnce(race, unused, message, kind, from, sender, more);
 }
 
 LRESULT __fastcall onWindowMessage(void* window, void* unused, HWND handle, UINT message, WPARAM wParam, LPARAM lParam)
@@ -243,8 +265,11 @@ void start()
         && camera::hook(blur::address::kTellCar, &onTellCar, g_tellCar)
         && camera::hook(blur::address::kLookAfterCar, &onLookAfterCar, g_lookAfterCar)
         && camera::hook(blur::address::kMoveDrivers, &onMoveDrivers, g_moveDrivers)
+        && camera::hook(blur::address::kProjectionOf, &onProjectionOf, g_projectionOf)
         && camera::hook(blur::address::kMoveMap, &onMoveMap, g_moveMap)
         && camera::hook(blur::address::kDrawMap, &onDrawMap, g_drawMap)
+        && camera::hook(blur::address::kNetStep, &onNetStep, g_netStep)
+        && camera::hook(blur::address::kHearOnce, &onHearOnce, g_hearOnce)
         && camera::hook(blur::address::kEveryPicture, &onEveryPicture, g_everyPicture)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");

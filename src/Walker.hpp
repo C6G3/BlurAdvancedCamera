@@ -45,6 +45,11 @@ public:
     Pose camera() const { return m_pose; }
     Vec3 place() const { return {m_place.x, m_softY, m_place.z}; } ///< of his feet
     Axes axes() const { return looking(m_yaw, 0); }
+    // The same for somebody who sees him from another PC:
+    Vec3 velocity() const { return {m_velocity.x, m_isOnGround ? 0 : m_velocity.y, m_velocity.z}; }
+    float yaw() const { return m_yaw; }
+    float steps() const { return m_steps; } ///< how fast Movement::phase goes, for one second
+    const Movement& movement() const { return m_movement; }
     Posture posture() const { return moving(m_movement); }
     bool isLost() const { return m_falling > 4; } ///< he has fallen out of the world
     bool isDown() const { return m_movement.down > 0; } ///< a car has thrown him down
@@ -73,6 +78,7 @@ private:
     bool m_isThrown = false;      ///< he falls, or lies there
     float m_lies = 0;             ///< seconds
     float m_fallsYaw = 0;         ///< while he flies he turns there
+    float m_steps = 0;
     Movement m_movement;
 
     Nearness m_nearness = Nearness::Close;

@@ -1,6 +1,7 @@
 #include "Painter.hpp"
 
 #include "Hook.hpp"
+#include "Letters.hpp"
 #include "Log.hpp"
 #include "Mark.hpp"
 #include "game/Addresses.hpp"
@@ -18,6 +19,7 @@ namespace {
 constexpr float kLeft = 145, kTop = 392;
 constexpr DWORD kPatience = 250; ///< milliseconds without news: then nothing of it is true any more
 constexpr int kMarkLasts = 3;    ///< pictures: the map is drawn in every one, so without news it isn't there any more
+constexpr std::size_t kMostNames = 60; ///< that are kept: there are never so many players, but one may meet many of them
 
 Painter* g_painter = nullptr;
 
@@ -106,7 +108,7 @@ void Painter::begin()
     if (SUCCEEDED(device->GetSwapChain(0, chain.put())))
         drawing = hook(virtualFunction(chain.get(), 3), &onPresentChain, g_presentChain) && drawing;
     if (!drawing)
-        warning("The plugin can't draw on the game's picture, so it can't show the keys there, nor your car on the map.");
+        warning("The plugin can't draw on the game's picture, so it can't show the keys there, nor your car on the map, nor names.");
 }
 
 void Painter::show(const Hint& hint, float solid)
@@ -124,6 +126,13 @@ void Painter::showMark(float x, float y, float solid)
     m_mark = {x, y, solid, 0};
 }
 
+void Painter::showNames(std::vector<Name> names)
+{
+    const std::lock_guard lock(m_mutex);
+    m_names = std::move(names);
+    m_namesAge = 0;
+}
+
 void Painter::onReset()
 {
     const std::lock_guard lock(m_mutex);
@@ -134,6 +143,32 @@ void Painter::forgetAll()
 {
     m_panel.forget();
     m_tile.forget();
+    for (auto& [text, sprite] : m_written)
+        sprite.forget();
+    m_written.clear();
+}
+
+/// Makes everything that is new. False: Direct3D has no room for it.
+bool Painter::prepare(IDirect3DDevice9& device, bool hasPanel, bool hasMark, bool hasNames)
+{
+    if (hasPanel && !(m_drawn == m_hint)) {
+        m_panel.forget();
+        m_drawn = m_hint;
+    }
+    if (hasPanel && !m_panel.prepare(device, [this] { return camera::draw(m_drawn, m_scale); }))
+        return false;
+    if (hasMark && !m_tile.prepare(device, [this] { return drawCarMark(m_scale); }))
+        return false;
+    if (hasNames)
+        for (const Name& name : m_names) {
+            if (m_written.size() >= kMostNames && !m_written.contains(name.text)) {
+                m_written.begin()->second.forget();
+                m_written.erase(m_written.begin());
+            }
+            if (!m_written[name.text].prepare(device, [&] { return drawName(name.text, m_scale); }))
+                return false;
+        }
+    return true;
 }
 
 void Painter::onPresent(IDirect3DDevice9& device)
@@ -141,7 +176,8 @@ void Painter::onPresent(IDirect3DDevice9& device)
     const std::lock_guard lock(m_mutex);
     const bool hasPanel = m_solid > 0 && GetTickCount() - m_time <= kPatience;
     const bool hasMark = m_mark.solid > 0 && ++m_mark.age <= kMarkLasts;
-    if (m_failed || (!hasPanel && !hasMark) || device.TestCooperativeLevel() != D3D_OK)
+    const bool hasNames = !m_names.empty() && ++m_namesAge <= kMarkLasts;
+    if (m_failed || (!hasPanel && !hasMark && !hasNames) || device.TestCooperativeLevel() != D3D_OK)
         return;
     Com<IDirect3DSurface9> picture;
     D3DSURFACE_DESC size{};
@@ -153,15 +189,9 @@ void Painter::onPresent(IDirect3DDevice9& device)
         m_device = &device;
         m_scale = height / 1080;
     }
-    if (hasPanel && !(m_drawn == m_hint)) {
-        m_panel.forget();
-        m_drawn = m_hint;
-    }
-    const bool isReady = (!hasPanel || m_panel.prepare(device, [this] { return camera::draw(m_drawn, m_scale); }))
-                      && (!hasMark || m_tile.prepare(device, [this] { return drawCarMark(m_scale); }));
-    if (!isReady) {
+    if (!prepare(device, hasPanel, hasMark, hasNames)) {
         m_failed = true;
-        warning("Direct3D has no room for the panel with the keys, or for the mark on the map.");
+        warning("Direct3D has no room for the panel with the keys, for the mark on the map, or for a name.");
         return;
     }
 
@@ -172,7 +202,7 @@ void Painter::onPresent(IDirect3DDevice9& device)
         return;
     device.GetRenderTarget(0, oldTarget.put());
     device.GetDepthStencilSurface(oldDepth.put());
-    draw(device, *picture.get(), width, height, hasPanel, hasMark);
+    draw(device, *picture.get(), width, height, hasPanel, hasMark, hasNames);
     device.SetRenderTarget(0, oldTarget.get());
     device.SetDepthStencilSurface(oldDepth.get());
     state->Apply();
@@ -203,7 +233,7 @@ void Painter::Sprite::forget()
         texture->Release();
 }
 
-void Painter::Sprite::lay(IDirect3DDevice9& device, float left, float top, float solid) const
+void Painter::Sprite::lay(IDirect3DDevice9& device, float left, float top, float solid, float size) const
 {
     struct Corner {
         float x, y, z, w;
@@ -212,13 +242,13 @@ void Painter::Sprite::lay(IDirect3DDevice9& device, float left, float top, float
     };
     const auto share = static_cast<DWORD>(std::lround(std::clamp(solid, 0.0f, 1.0f) * 255));
     const D3DCOLOR colour = D3DCOLOR_ARGB(share, share, share, share);
-    const float x0 = left - 0.5f, y0 = top - 0.5f, x1 = x0 + m_width, y1 = y0 + m_height; // a pixel's middle is at a whole number here
+    const float x0 = left - 0.5f, y0 = top - 0.5f, x1 = x0 + m_width * size, y1 = y0 + m_height * size; // a pixel's middle is at a whole number here
     const Corner fan[] = {{x0, y0, 0, 1, colour, 0, 0}, {x1, y0, 0, 1, colour, 1, 0}, {x1, y1, 0, 1, colour, 1, 1}, {x0, y1, 0, 1, colour, 0, 1}};
     device.SetTexture(0, m_texture);
     device.DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 2, fan, sizeof(Corner));
 }
 
-void Painter::draw(IDirect3DDevice9& device, IDirect3DSurface9& picture, float width, float height, bool hasPanel, bool hasMark) const
+void Painter::draw(IDirect3DDevice9& device, IDirect3DSurface9& picture, float width, float height, bool hasPanel, bool hasMark, bool hasNames) const
 {
     device.SetRenderTarget(0, &picture);
     device.SetDepthStencilSurface(nullptr);
@@ -251,6 +281,13 @@ void Painter::draw(IDirect3DDevice9& device, IDirect3DSurface9& picture, float w
     for (const auto& [name, value] : kSampler)
         device.SetSamplerState(0, name, value);
 
+    if (hasNames)
+        for (const Name& name : m_names) {
+            const Sprite& written = m_written.at(name.text);
+            const float left = (name.x + 1) / 2 * width - written.width() * name.size / 2, top = (1 - name.y) / 2 * height - written.height() * name.size;
+            const bool isWhole = name.size > 0.999f; // then it is as sharp as it can be, on whole pixels
+            written.lay(device, isWhole ? std::round(left) : left, isWhole ? std::round(top) : top, name.solid, name.size);
+        }
     if (hasMark)
         m_tile.lay(device, (m_mark.x + 1) / 2 * width - m_tile.width() / 2, (1 - m_mark.y) / 2 * height - m_tile.height() / 2, m_mark.solid);
     if (hasPanel)

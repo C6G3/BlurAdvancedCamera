@@ -19,32 +19,31 @@ Vec3 onSeat(Seat seat, const Vec3& driver)
     return {isMirrored(seat, driver.x > 0) ? -driver.x : driver.x, driver.y, driver.z - (isRear(seat) ? kRearSeats : 0)};
 }
 
-void Figures::begin(const std::array<std::optional<std::uint32_t>, kWho>& numbers)
+void Figures::begin()
 {
     const std::lock_guard lock(m_mutex);
-    for (std::size_t i = 0; i < kWho; ++i) {
-        Actor& actor = m_actors[i];
-        if (numbers[i] != actor.number) {
-            comeBack(actor);
-            actor.number = numbers[i];
-            actor.asDriver.reset();
+    for (std::uint32_t who = 0; who < kMost; ++who) {
+        Actor& actor = m_actors[who];
+        blur::Driver* const driver = blur::driverAt(who);
+        if (driver != actor.driver) { // another race
+            actor.driver = driver;
             actor.car = nullptr;
+            actor.asDriver.reset();
             actor.hidden = 0;
         }
-        actor.isAway = false;
+        if (driver != nullptr && driver->car != &actor.stand)
+            actor.car = driver->car;
+        actor.matters = actor.isAway = false;
         actor.posture.reset();
-        actor.driver = actor.number ? blur::driverAt(*actor.number) : nullptr;
-        if (actor.driver != nullptr && actor.driver->car != &actor.stand)
-            actor.car = actor.driver->car;
     }
 }
 
-void Figures::stand(Who who, const Vec3& place, const Axes& axes, const Bones& bones)
+void Figures::stand(std::uint32_t who, const Vec3& place, const Axes& axes, const Bones& bones)
 {
     const std::lock_guard lock(m_mutex);
-    Actor& actor = m_actors[who];
-    if (actor.driver == nullptr || actor.car == nullptr)
+    if (who >= kMost || m_actors[who].driver == nullptr || m_actors[who].car == nullptr)
         return;
+    Actor& actor = m_actors[who];
     std::memcpy(&actor.stand, actor.car, sizeof(actor.stand));
     actor.stand.right = axes.right;
     actor.stand.up = axes.up;
@@ -52,32 +51,41 @@ void Figures::stand(Who who, const Vec3& place, const Axes& axes, const Bones& b
     actor.stand.position = place - axes.toWorld(actor.driver->seat);
     actor.stand.velocity = actor.stand.acceleration = {};
     actor.posture = bones;
-    actor.isAway = true;
+    actor.matters = actor.isAway = true;
 }
 
-void Figures::sit(Who who, const blur::Vehicle& car, Seat seat)
+void Figures::sit(std::uint32_t who, const blur::Vehicle& car, Seat seat)
 {
     const std::lock_guard lock(m_mutex);
-    Actor& actor = m_actors[who];
-    const auto host = std::ranges::find(m_actors, std::optional(car.driver), &Actor::number);
-    if (actor.driver == nullptr || host == m_actors.end() || host->driver == nullptr || host->car == nullptr)
+    if (who >= kMost || car.driver >= kMost)
         return;
-    const blur::Drawn& drawn = *host->car;
+    Actor &actor = m_actors[who], &host = m_actors[car.driver];
+    if (actor.driver == nullptr || actor.car == nullptr || host.driver == nullptr || host.car == nullptr)
+        return;
+    const blur::Drawn& drawn = *host.car;
     const Axes axes{drawn.right, drawn.up, drawn.forward};
     std::memcpy(&actor.stand, &drawn, sizeof(actor.stand));
-    actor.stand.position = drawn.position + axes.toWorld(host->driver->seat - actor.driver->seat);
-    host->driver->mayRest = false; // he shows how one sits there, also when he is out of the picture himself
-    actor.host = static_cast<Who>(host - m_actors.begin());
+    actor.stand.position = drawn.position + axes.toWorld(host.driver->seat - actor.driver->seat);
+    host.driver->mayRest = false; // he shows how one sits there, also when he is out of the picture himself
+    host.matters = true;
+    actor.host = car.driver;
     actor.seat = seat;
-    actor.isAway = true;
+    actor.matters = actor.isAway = true;
+}
+
+void Figures::watch(std::uint32_t who)
+{
+    const std::lock_guard lock(m_mutex);
+    if (who < kMost)
+        m_actors[who].matters = true;
 }
 
 void Figures::finish()
 {
     const std::lock_guard lock(m_mutex);
-    for (std::size_t i = 0; i < kWho; ++i) {
-        Actor& actor = m_actors[i];
-        m_skins[i] = actor.driver != nullptr ? blur::skinOf(*actor.driver) : nullptr;
+    for (std::uint32_t who = 0; who < kMost; ++who) {
+        Actor& actor = m_actors[who];
+        m_skins[who] = actor.driver != nullptr && actor.matters ? blur::skinOf(*actor.driver) : nullptr;
         if (actor.isAway) {
             actor.driver->car = &actor.stand;
             actor.driver->mayRest = false; // his own car may be out of the picture, or see-through
@@ -89,14 +97,12 @@ void Figures::finish()
     }
 }
 
-/// Back to the place that the game has for him, if he is still there at all.
+/// Back to the place that the game has for him.
 void Figures::comeBack(Actor& actor)
 {
     actor.isAway = false;
-    if (!actor.number || actor.car == nullptr)
-        return;
-    if (blur::Driver* driver = blur::driverAt(*actor.number); driver != nullptr && driver->car == &actor.stand)
-        driver->car = actor.car;
+    if (actor.driver != nullptr && actor.car != nullptr && actor.driver->car == &actor.stand)
+        actor.driver->car = actor.car;
 }
 
 void Figures::forget()
@@ -104,10 +110,9 @@ void Figures::forget()
     const std::lock_guard lock(m_mutex);
     std::ranges::fill(m_skins, nullptr);
     for (Actor& actor : m_actors) {
-        actor.number.reset();
         actor.driver = nullptr;
         actor.car = nullptr;
-        actor.isAway = false;
+        actor.matters = actor.isAway = false;
         actor.asDriver.reset();
         actor.hidden = 0;
     }
@@ -148,10 +153,10 @@ void Figures::onSkin(const blur::Skin& skin)
 }
 
 /// The game moves nobody while the race stands still, so the skins as they are now change at once.
-void Figures::hide(Who who, unsigned parts)
+void Figures::hide(std::uint32_t who, unsigned parts)
 {
     const std::lock_guard lock(m_mutex);
-    for (std::size_t i = 0; i < kWho; ++i) {
+    for (std::uint32_t i = 0; i < kMost; ++i) {
         Actor& actor = m_actors[i];
         const unsigned hidden = i == who ? parts : 0;
         if (actor.hidden == hidden)

@@ -1,7 +1,7 @@
 # BlurAdvancedCamera
 
 More views on your car in Blur (2010, PC), looking around with the mouse, a camera that flies, and a driver who gets out, walks, and
-gets into any other car.
+gets into any other car: also into those of the other players.
 No file of the game is changed.
 
 ![From the driver's seat, around the car at speed, the game's own view, and close up](docs/views.jpg)
@@ -110,6 +110,32 @@ and you can take a break.
 
 What you can do stands on the screen.
 
+## With other players
+
+![A player beside his car, and riding along with him](docs/with%20others.jpg)
+
+In a race over your local network or online, everybody who has this plugin sees the others get out, walk and get in. Whoever walks has
+his name over his head.
+
+**Their cars are open to you, too:**
+
+| | |
+| --- | --- |
+| the player sits in it | ride along with him: Alt and F beside his car, and Shift and F for another seat |
+| the player has got out, or sits in another car | you can drive it, too: F beside his car |
+
+**Your car stays yours.** Take the wheel again, with F beside it or with Tab from anywhere, and you have it back at once; whoever drove
+it sits beside you then. If you would rather keep it for yourself, lend nobody your car in the settings. There you can also switch the names
+off, or all of this.
+
+Every player needs version 0.5 or newer for that, and nothing has to be set up. Whoever doesn't have the plugin races on as always, and sees
+your car stand there while you are out of it. With [BlurTriggers](https://github.com/C6G3/BlurTriggers) 0.3 or newer, everybody also sees the
+doors that one of you opens.
+
+Good to know: while you drive another car, the display of the race still shows the speed and the place of your own. All of this is
+tried with two players on a local network. If you play with more, or online, please
+[say how it went](https://github.com/C6G3/BlurAdvancedCamera/issues).
+
 ## Install
 
 1. Close Blur and unpack the zip into `[game folder]`, the folder where `Blur.exe` is. If Windows asks whether to replace
@@ -134,7 +160,7 @@ You need version 1.2 of Blur. To take the plugin out again, delete everything ca
 Open `[game folder]\scripts\BlurAdvancedCamera.ini` with any text editor. Every line is explained in there: another key instead of
 C, the views and their order, which button of the mouse looks around and how fast, how far away the cameras are, how wide you
 see in the car, what you see of the driver, the keys for flying and for walking, whether cars stop for you, whether the map shows your
-car, and whether the button on your controller steps through the new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
+car, what other players see and may do, and whether the button on your controller steps through the new views, too. You can do that while the game runs: save the file, go back into the game, and it is done.
 
 At its end the plugin writes the cars in which you have moved a camera, each with its name. Delete such a part, and the
 cameras of this car are back where they were. Delete the whole file, and at the next start everything is as it was at first.

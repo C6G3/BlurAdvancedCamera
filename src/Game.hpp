@@ -6,10 +6,12 @@
 #include "Input.hpp"
 #include "Painter.hpp"
 #include "Settings.hpp"
+#include "Talk.hpp"
 #include "Trip.hpp"
 #include "Views.hpp"
 #include "game/Cameras.hpp"
 #include "game/Map.hpp"
+#include "game/Network.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -61,6 +63,11 @@ public:
     /// Whoever walks sees less of the world there: otherwise he would hardly move.
     bool isMapClose() const { return m_isRace && m_trip.isOnFoot() && m_views.settings().foot.carOnMap; }
 
+    /// The network's turn in this picture, in a race with others.
+    void onNetwork(float seconds);
+    /// A message has come from another player. True: it was for the plugin.
+    bool onMessage(const blur::NetMessage& message, std::uint8_t kind, std::uint8_t sender);
+
     /// The player doesn't see what the game writes on the picture.
     bool hidesDisplays() const { return m_hidesDisplays; }
 
@@ -87,6 +94,8 @@ private:
     Result fly(const Input::News& news, float seconds);
     void saveSpeed();
     void meetTrip(blur::Cameras& cameras, float seconds);
+    std::optional<Trip::Session> session() const;
+    void showNames(const Pose& pose, float seconds);
     void nextNearness();
 
     Hint::Press pressOf(int code) const;
@@ -102,6 +111,8 @@ private:
     Input m_input;
     Painter m_painter;
     Trip m_trip;
+    Talk m_talk;
+    bool m_isTogether = false; ///< there are others in this race, and the player wants them to see him
 
     blur::Feed* m_feed = nullptr;             ///< the first player's
     const blur::Vehicle* m_vehicle = nullptr; ///< his car in this race

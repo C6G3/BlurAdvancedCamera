@@ -29,6 +29,9 @@ constexpr float kPhotoSeconds = 1.0f / 30; ///< the photo mode moves its camera 
 constexpr float kPhotoInCar = 0.08f; ///< it is made for the street: so much of its speed is left between the seats
 constexpr float kHintSeconds = 12, kSpeedSeconds = 2.5f, kSeatSeconds = 9;
 
+constexpr float kNameHigh = 0.46f;       ///< metres above the neck: there his name begins
+constexpr float kNameNear = 12, kNameFar = 70, kNameGone = 90; ///< metres: up to the first it is whole, farther away smaller, and then it goes
+
 Pose poseOf(const blur::Camera& camera) { return {camera.position, axesOf(camera.turn), camera.fieldOfView}; }
 
 Vec3 eyesOf(const blur::CarRecord& car)
@@ -40,6 +43,17 @@ Vec3 eyesOf(const blur::CarRecord& car)
 
 /// On foot and in the car the camera is equally close.
 Nearness nearnessOf(View view) { return view == View::Interior ? Nearness::Eyes : view == View::Far ? Nearness::Far : Nearness::Close; }
+
+/// The name of a player as the game keeps it, for everything here.
+std::string nameOf(const blur::NetPlayer& player)
+{
+    const std::u16string_view name(player.name, std::find(std::begin(player.name), std::end(player.name), u'\0') - std::begin(player.name));
+    const auto* wide = reinterpret_cast<const wchar_t*>(name.data());
+    const int length = static_cast<int>(name.size());
+    std::string text(static_cast<std::size_t>(WideCharToMultiByte(CP_UTF8, 0, wide, length, nullptr, 0, nullptr, nullptr)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide, length, text.data(), static_cast<int>(text.size()), nullptr, nullptr);
+    return text;
+}
 
 /// 0 to 1: how much there is to see of something that stays for so many seconds.
 float shownOf(std::chrono::duration<float> since, float seconds)
@@ -304,6 +318,7 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     keepCarSeen();
     if (m_feed->isShown || (!m_isFree && !isOnFoot))
         put(result);
+    showNames(m_lastPose, m_seconds);
     if (m_views.settings().trace)
         trace(*m_feed, result);
 }
@@ -314,13 +329,84 @@ void Game::meetTrip(blur::Cameras& cameras, float seconds)
     const bool wasOnFoot = m_trip.isOnFoot();
     if (!wasOnFoot)
         m_trip.setNearness(nearnessOf(m_views.view()));
-    m_trip.update(cameras, seconds, m_news, m_isRace && m_playerDrives && !m_isFree, m_views.settings(), *m_vehicle, m_eyes);
+    const std::optional<Trip::Session> with = session();
+    m_isTogether = with && !with->players.empty();
+    m_trip.update(cameras, seconds, m_news, m_isRace && m_playerDrives && !m_isFree, m_views.settings(), *m_vehicle, m_eyes, with);
     const Nearness nearness = m_trip.nearness();
     if (!wasOnFoot || m_trip.isOnFoot() || nearness == nearnessOf(m_views.view()))
         return;
     const std::vector<View>& views = m_views.settings().order;
     const bool hasClose = std::ranges::find(views, View::Close) != views.end();
     m_views.show(nearness == Nearness::Eyes ? View::Interior : nearness == Nearness::Far ? View::Far : hasClose ? View::Close : View::Normal);
+}
+
+/// The other players of this race. Nothing: it is none with others, or this player wants to hear nothing of them.
+std::optional<Trip::Session> Game::session() const
+{
+    const blur::NetSession* network = m_views.settings().players.together ? blur::netSession() : nullptr;
+    const blur::Grid* grid = blur::grid();
+    if (network == nullptr || grid == nullptr)
+        return std::nullopt;
+    Trip::Session session{.own = blur::ownNumber(*network), .players = {}};
+    blur::forEachPlayer(*network, [&](const blur::NetPlayer& player) {
+        if (!player.isElsewhere())
+            return;
+        for (std::uint32_t place = 0; place < std::min<std::uint32_t>(grid->count, static_cast<std::uint32_t>(std::size(grid->cars))); ++place)
+            if (grid->cars[place].number == player.number && grid->cars[place].driver == blur::kOtherPc)
+                session.players.push_back({player.number, place, nameOf(player)});
+    });
+    return session;
+}
+
+/// Says where the player is, to everybody who may want to know.
+void Game::onNetwork(float seconds)
+{
+    const blur::NetSession* network = m_isTogether ? blur::netSession() : nullptr;
+    const bool isHere = network != nullptr && m_vehicle != nullptr;
+    const std::optional<Steering> steering = isHere ? m_trip.steering() : std::nullopt;
+    m_talk.set(isHere ? m_trip.report(m_views.settings().players.lendCar) : std::nullopt, steering, steering ? m_trip.moverOf(steering->car) : std::uint8_t{0});
+    m_talk.step(seconds, [network](std::span<const std::byte> message, std::optional<std::uint8_t> to) { // nobody: to all
+        const std::uint8_t own = blur::ownNumber(*network);
+        blur::forEachPlayer(*network, [&](blur::NetPlayer& player) {
+            if (player.isElsewhere() && !player.isSecond && (!to || player.number == *to))
+                blur::send(player, Talk::kKind, own, message);
+        });
+    });
+}
+
+bool Game::onMessage(const blur::NetMessage& message, std::uint8_t kind, std::uint8_t sender)
+{
+    if (kind != Talk::kKind)
+        return false;
+    if (const std::optional<Talk::Word> word = m_isTogether ? Talk::understand(blur::contentOf(message)) : std::nullopt)
+        std::visit([&](const auto& what) { m_trip.others().hear(sender, word->count, what); }, word->what);
+    return true;
+}
+
+/// Over the head of everybody who walks. Behind a wall it isn't there, and far away it goes.
+void Game::showNames(const Pose& pose, float seconds)
+{
+    std::vector<Painter::Name> names;
+    RECT size{};
+    const bool shows = m_views.settings().players.names && m_isRace && !m_hidesDisplays && m_feed->isShown && GetClientRect(m_window, &size) && size.right > 0;
+    const float upwards = 1 / std::tan(pose.fieldOfView / 2), sideways = shows ? upwards * static_cast<float>(size.bottom) / static_cast<float>(size.right) : 0;
+    for (Others::One& one : m_trip.others().all()) {
+        float wanted = 0;
+        Vec3 seen;
+        if (shows && one.isOnFoot()) {
+            const Vec3 head = one.at + looking(one.yaw, 0).toWorld(neckOf(bonesOf(moving(one.movement)))) + kUp * kNameHigh;
+            seen = pose.axes.toLocal(head - pose.position);
+            const float away = length(seen);
+            const bool isFree = seen.z > 0.3f && away < kNameGone && blur::freeWay(*m_vehicle, pose.position, head) > 0.97f;
+            wanted = isFree ? std::clamp((kNameGone - away) / (kNameGone - kNameFar), 0.0f, 1.0f) : 0;
+        }
+        one.seen += (wanted - one.seen) * follow(seconds, 0.08f);
+        if (one.seen > 0.02f && seen.z > 0.3f)
+            names.push_back({one.name, seen.x / seen.z * sideways, seen.y / seen.z * upwards, std::clamp(std::sqrt(kNameNear / length(seen)), 0.55f, 1.0f), one.seen});
+    }
+    if (!names.empty())
+        m_painter.begin();
+    m_painter.showNames(std::move(names));
 }
 
 void Game::nextNearness()
@@ -493,14 +579,15 @@ Hint Game::hintOfTrip(bool isWhole) const
     const Settings::Foot& foot = settings.foot;
     const Hint::Press key = pressOf(foot.key), alt = pressOf(VK_MENU), shift = pressOf(VK_SHIFT);
     const Hint::Row home{{pressOf(foot.home)}, "back to your car, at once"};
+    const auto titleOf = [](const Trip::Owner& owner, const char* otherwise) { return owner.name.empty() ? std::string(otherwise) : owner.name + "'s car"; };
     Hint hint;
     if (!m_trip.isOnFoot()) {
         const bool isAtWheel = m_trip.place() == Trip::Place::Wheel;
-        hint.title = isAtWheel ? "Another car" : "Passenger";
+        hint.title = titleOf(m_trip.owner(), isAtWheel ? "Another car" : "Passenger");
         if (m_trip.canHaveChauffeur())
             hint.rows.push_back({{pressOf(foot.chauffeur)}, m_trip.hasChauffeur() ? "send the driver away" : "call a driver"});
         if (isAtWheel || m_trip.canDrive())
-            hint.rows.push_back({{alt, key}, isAtWheel ? "let its driver drive" : "take the wheel"});
+            hint.rows.push_back({{alt, key}, !isAtWheel ? "take the wheel" : m_trip.owner().isComputer ? "let its driver drive" : "to the seat beside it"});
         if (!isAtWheel)
             hint.rows.push_back({{shift, key}, "another seat"});
         hint.rows.push_back({{key}, "get out"});
@@ -510,7 +597,7 @@ Hint Game::hintOfTrip(bool isWhole) const
     }
     hint.title = "On foot";
     if (const std::optional<Trip::Beside>& beside = m_trip.beside()) {
-        hint.title = beside->isOwn ? "Your car" : "A car";
+        hint.title = titleOf(beside->owner, beside->owner.isSelf ? "Your car" : "A car");
         if (beside->canDrive)
             hint.rows.push_back({{key}, "get in and drive"});
         hint.rows.push_back({{alt, key}, "get in as a passenger"});

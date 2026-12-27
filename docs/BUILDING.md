@@ -47,6 +47,13 @@ that camera's place. Everything the game does with a camera afterwards works on:
   his own keys into that message, and his own car hears meanwhile that its handbrake is on. In the same way a computer's car hears that
   it has to brake, when somebody on foot is in its way. The game puts a car that stands still back on the track, already rolling, so it
   isn't asked about those that wait. The displays stay those of the player's own car.
+- **Other players:** the plugins tell each other where their player is, through the game's own connection between the PCs: `src/Talk` says it,
+  15 times in a second for somebody who walks and once in a while for the others, and `src/Others` keeps what the others have said, and makes
+  smooth steps out of it. The game itself does nothing with such messages, so nobody needs the plugin. A car always moves on the PC of its own
+  player; a guest at its wheel sends his throttle, brake and steering there, and what comes back is the car as everybody sees it. Who may
+  drive is decided on that PC as well.
+- **A mistake of the game's** could make it crash when the camera followed any other car than the player's: it asked for a picture of the player
+  number -1. The plugin asks for the first one instead.
 - **The mark on the map** is laid over the finished picture as well. Whenever the game draws its round map, the plugin works out with the
   numbers of that map where on the screen the player's car belongs. The arrow in the middle is the game's own: it stands for the player and
   points where his car does, so the plugin turns it farther, to where he looks or where the car goes that he sits in.
@@ -63,11 +70,12 @@ With `Trace=1` under `[Views]` in the ini, the plugin writes once a second into 
 | `src/Views`, `src/FreeCamera` | the views and looking around, and the camera that flies |
 | `src/Walker`, `src/Body` | somebody on foot, and how his body moves. All four know nothing about the game, so `tests` can try them |
 | `src/Trip` | in which car and on which seat the player is, or outside; what the cars hear meanwhile |
+| `src/Others`, `src/Talk` | the other players of a race: who is where and may drive what, and how the plugins tell each other |
 | `src/Figures` | who sits or stands where, other than the game has it, and what of a figure isn't shown |
 | `src/Game` | reads the cameras and the car out of the running game, and puts the picture back |
 | `src/Input`, `src/Keys` | the mouse and the keys, out of the messages that Windows sends to the game's window |
-| `src/Hint`, `src/Mark` | the panel with the keys, and the mark of the car on the map: drawn in memory, with `src/Canvas` |
-| `src/Painter` | how both get onto the picture |
+| `src/Hint`, `src/Mark`, `src/Letters` | the panel with the keys, the mark of the car on the map, and the names: drawn in memory, with `src/Canvas` |
+| `src/Painter` | how they get onto the picture |
 | `src/Settings` | the ini |
 | `src/game` | the places in `Blur.exe` the plugin uses, and what the game's cameras and its map look like in memory |
 | `src/Plugin` | the start, and the functions of the game it steps into |

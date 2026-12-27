@@ -9,10 +9,13 @@ add_library(advanced_camera STATIC
     Hint.cpp
     Input.cpp
     Keys.cpp
+    Letters.cpp
     Log.cpp
     Mark.cpp
+    Others.cpp
     Painter.cpp
     Settings.cpp
+    Talk.cpp
     Trip.cpp
     Views.cpp
     Walker.cpp)

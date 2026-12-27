@@ -47,6 +47,11 @@ inline constexpr std::uintptr_t kDrivers = 0x01132CD4;
 /// The cameras of a feed go to its car at once, instead of flying there (feed in ECX).
 inline constexpr std::uintptr_t kResetFeed = 0x00412940;
 
+/// How the picture of a player is projected, for the camera behind a car (camera in ECX, what comes out, which player, two more things). The
+/// camera asks for the player here whose car it follows. For any other car that is -1, and then the game reads what happens to stand in front
+/// of its list, and at times that is nothing it may read.
+inline constexpr std::uintptr_t kProjectionOf = 0x00CA3EB0;
+
 /// A car is told something (car in ECX, message). It says whether it understood that. Every car gets its throttle, brake and steering
 /// like this, from the player or from the computer.
 inline constexpr std::uintptr_t kTellCar = 0x0045C360;
@@ -109,6 +114,24 @@ inline constexpr std::uintptr_t kDrawMap = 0x00C74F10;
 inline constexpr std::uintptr_t kDisplayCamera = 0x01166A30;
 inline constexpr std::uintptr_t kShapes = 0x01160F38;
 inline constexpr std::uintptr_t kTurnShape = 0x0077E560;
+
+/// The rules of a race, with its grid; and the network: whether it runs, and where the objects of it are: all of it, its session, and its half
+/// for races.
+inline constexpr std::uintptr_t kRules = 0x0111EDBC;
+inline constexpr std::uintptr_t kNetRunning = 0x011B4528;
+inline constexpr std::uintptr_t kNetwork = 0x011B452C;
+inline constexpr std::uintptr_t kNetSession = 0x011B4530;
+inline constexpr std::uintptr_t kNetRace = 0x011B4550;
+
+/// Once per picture, between receiving and sending (the network's half for races in ECX, seconds).
+inline constexpr std::uintptr_t kNetStep = 0x00B3EAF0;
+
+/// Sends a message once to a player (player in ECX, message, for the party or for the race, network). It says whether he is connected.
+inline constexpr std::uintptr_t kSendOnce = 0x00B42320;
+
+/// Such a message has come from another PC (the network's half for races in ECX, message, its kind, from where, the sender's number, another
+/// thing). It says whether anybody knew what to do with it. The game's kinds are below 0x22, and with others it does nothing.
+inline constexpr std::uintptr_t kHearOnce = 0x00B33E00;
 
 /// Here stands the address of the object that shows the pictures, null until the game has started. It keeps the game's
 /// IDirect3DDevice9.

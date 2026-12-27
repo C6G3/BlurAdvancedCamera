@@ -80,6 +80,13 @@ struct Settings {
         bool hint = true;
     } foot;
 
+    /// In a race with others.
+    struct Players {
+        bool together = true; ///< they see where he is, and he sees where they are
+        bool lendCar = true;  ///< they may drive his car while he isn't at its wheel
+        bool names = true;    ///< over the heads of those who walk
+    } players;
+
     bool trace = false; ///< write once a second to the log where everything is
 };
 

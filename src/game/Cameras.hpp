@@ -95,6 +95,14 @@ struct Physics {
 };
 enum Drives { kPlayer = 0, kComputer = 1, kOtherPc = 2 };
 
+/// The soft shadow below a car. The game lays it over everything that is low there, and that is also the lower half of the car's own cabin.
+struct Shadow {
+    std::uintptr_t functions; // 00
+    std::byte unknown04[0xEC];
+    std::uint32_t pictures;   // F0  in which it is drawn, one bit each. 0x10 is that of the first player
+};
+static_assert(offsetof(Shadow, pictures) == 0xF0);
+
 /// A car on the track.
 struct Vehicle {
     std::byte unknown000[0x10C];
@@ -110,9 +118,11 @@ struct Vehicle {
     std::uint32_t body;      // 2C8  the number its parts have for bumping into things
     std::byte unknown2CC[4];
     std::uint32_t number;    // 2D0  which car it is
+    std::byte unknown2D4[0x3FC];
+    Shadow* shadow;          // 6D0  maybe null
 };
 static_assert(offsetof(Vehicle, position) == 0x130 && offsetof(Vehicle, motion) == 0x228 && offsetof(Vehicle, ray) == 0x23C);
-static_assert(offsetof(Vehicle, body) == 0x2C8 && offsetof(Vehicle, number) == 0x2D0);
+static_assert(offsetof(Vehicle, body) == 0x2C8 && offsetof(Vehicle, number) == 0x2D0 && offsetof(Vehicle, shadow) == 0x6D0);
 inline constexpr std::size_t kSpeedInMotion = 0x98; ///< a Vec3 of the world, metres per second
 
 /// How the skin of a figure is moved for one picture. For each of its bones: where the axes and the middle of the figure, as it
@@ -267,6 +277,17 @@ inline void forgetTrouble(Rescue& rescue)
         *reinterpret_cast<float*>(all + seconds) = 0;
     for (const std::size_t flag : {0x55, 0x5C, 0x80})
         all[flag] = std::byte{0};
+}
+
+/// Whether the first player sees the shadow of a car. All others go on seeing it, and the mirrors do.
+inline void showShadow(const Vehicle& vehicle, bool isSeen)
+{
+    constexpr std::uint32_t kFirstPlayer = 0x10;
+    Shadow* const shadow = vehicle.shadow;
+    if (shadow == nullptr || shadow->functions != address::kFunctionsOfShadow)
+        return;
+    if (isSeen != ((shadow->pictures & kFirstPlayer) != 0))
+        shadow->pictures ^= kFirstPlayer;
 }
 
 /// Hands the player's own car to a computer driver, or back to the player.

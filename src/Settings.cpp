@@ -254,6 +254,7 @@ Settings SettingsFile::load() const
     settings.interior.showsHead = yes(L"Interior", L"Head", settings.interior.showsHead);
     settings.interior.showsArms = yes(L"Interior", L"Arms", settings.interior.showsArms);
     settings.interior.showsBody = yes(L"Interior", L"Body", settings.interior.showsBody);
+    settings.interior.hasShadow = yes(L"Interior", L"Shadow", settings.interior.hasShadow);
 
     const auto keyIn = [&text](const wchar_t* section, const wchar_t* key, int usual) {
         const std::vector<std::string> name = wordsOf(text(section, key));

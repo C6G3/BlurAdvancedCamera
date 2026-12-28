@@ -105,6 +105,7 @@ private:
 
     void lookInPhotoMode(blur::PhotoCamera& photo);
     float hideFigure(const Vec3& place, bool isInside, bool isFree);
+    void lightCabin(bool isInside);
 
     SettingsFile m_file;
     Views m_views;
@@ -124,6 +125,7 @@ private:
     Car m_car;                   ///< the same car in the last picture
     bool m_showsCar = false;     ///< the game has to draw it, because the picture is one of ours
     int m_gameView = 0;          ///< which of its two cameras the game showed before that
+    std::optional<std::uint32_t> m_withoutShadow; ///< the car whose shadow the player doesn't see now, see lightCabin()
     std::atomic<bool> m_inside = false, m_tailHidden = false;
     std::atomic<HWND> m_window = nullptr;
     bool m_moving = false; ///< the player holds the key, so that he can move the camera with the mouse

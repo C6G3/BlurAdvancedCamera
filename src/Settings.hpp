@@ -55,6 +55,7 @@ struct Settings {
         float fieldOfView = 70; ///< degrees
         Vec3 head;              ///< metres the driver's head is moved by: right, up, forward
         bool showsHead = false, showsArms = true, showsBody = true; ///< of the driver in whose place one sits
+        bool hasShadow = false; ///< the shadow below the car also falls into its cabin, as the game has it
     } interior;
 
     /// The free camera. Its keys are virtual key codes of Windows.

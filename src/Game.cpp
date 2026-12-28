@@ -329,6 +329,7 @@ void Game::onCameras(blur::Cameras& cameras, float seconds)
     keepCarSeen();
     if (m_feed->isShown || (!m_isFree && !isOnFoot))
         put(result);
+    lightCabin(m_inside);
     showNames(m_lastPose, m_seconds);
     if (m_views.settings().trace)
         trace(*m_feed, result);
@@ -698,8 +699,11 @@ void Game::lookInPhotoMode(blur::PhotoCamera& photo)
     }
     if (news.holds || mouse.button == 0)
         photo.fieldOfView *= std::pow(kZoom, news.wheel); // the game keeps it within its limits
+    const bool isInside = isInCar(photo.position, m_car);
     if (m_photoIsFree)
-        photo.nearBorder = hideFigure(photo.position, isInCar(photo.position, m_car), true);
+        photo.nearBorder = hideFigure(photo.position, isInside, true);
+    if (m_vehicle != nullptr)
+        lightCabin(isInside);
 }
 
 // ---- the driver ----
@@ -726,6 +730,19 @@ float Game::hideFigure(const Vec3& place, bool isInside, bool isFree)
     }
     m_trip.figures().hide(m_trip.seenFromInside(), parts);
     return nearest;
+}
+
+/// While the camera is in a car, the player doesn't see that car's own shadow: it would lie over the lower half of the cabin as well, and
+/// make it black.
+void Game::lightCabin(bool isInside)
+{
+    const auto now = isInside && !m_views.settings().interior.hasShadow ? std::optional(m_feed->vehicle) : std::nullopt;
+    if (m_withoutShadow && m_withoutShadow != now)
+        if (const blur::Vehicle* before = blur::vehicleOf(*m_withoutShadow))
+            blur::showShadow(*before, true);
+    if (now)
+        blur::showShadow(*m_vehicle, false);
+    m_withoutShadow = now;
 }
 
 /// Once a second, where everything is: for finding out what is wrong.

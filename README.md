@@ -31,6 +31,9 @@ stays where you turned it. **A click with the mouse wheel** looks ahead again at
 What you change is kept for this car, also for the next start. All other cars stay as they are, so you can find the right
 place in each of them once.
 
+**The cabin isn't black any more.** The game lays the shadow below a car over the lower half of its cabin, too. While you sit in there, it
+is left out, and you see the steering wheel and everything below it. `Shadow=1` in the settings brings it back.
+
 In the car, your power-ups are at the bottom left. Looking back (Tab) shows what is behind the car, as always. Of the driver
 you see his arms and his body; his head is left out, because that is where you sit. In the settings you can choose what is
 shown of him.

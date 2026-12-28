@@ -115,6 +115,9 @@ inline constexpr std::uintptr_t kDisplayCamera = 0x01166A30;
 inline constexpr std::uintptr_t kShapes = 0x01160F38;
 inline constexpr std::uintptr_t kTurnShape = 0x0077E560;
 
+/// The functions of a car's soft shadow, see Shadow. What begins with this address is one.
+inline constexpr std::uintptr_t kFunctionsOfShadow = 0x00EA0C68;
+
 /// The rules of a race, with its grid; and the network: whether it runs, and where the objects of it are: all of it, its session, and its halves
 /// for races and for parties.
 inline constexpr std::uintptr_t kRules = 0x0111EDBC;

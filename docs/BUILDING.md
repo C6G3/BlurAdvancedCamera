@@ -1,84 +1,148 @@
-# Building BlurAdvancedCamera
+# Build BlurAdvancedCamera
 
-You need Visual Studio 2022 with "Desktop development with C++". In PowerShell, in the folder of the project:
+This guide is for developers. A player does not build the plugin: the [Releases](https://github.com/C6G3/BlurAdvancedCamera/releases) contain all files.
 
+`[game folder]` is the folder that contains `Blur.exe`.
+
+## Build and install
+
+Visual Studio 2022 with **Desktop development with C++** is necessary.
+
+1. Open PowerShell in the folder of the project.
+2. Build the plugin:
+
+   ```powershell
+   .\build.ps1 -Test
+   ```
+
+   The plugin and the ASI loader are then in the folder `dist`. With `-Test`, a program also examines the cameras without the game.
+3. Close the game.
+4. Put the files into the game:
+
+   ```powershell
+   .\install.ps1 -Game "[game folder]"
+   ```
+
+To remove the plugin, close the game, and use this command:
+
+```powershell
+.\install.ps1 -Game "[game folder]" -Remove
 ```
-.\build.ps1                                 builds the plugin and gets the ASI loader, both into the folder dist
-.\build.ps1 -Test                           also tries the views outside the game
-.\install.ps1 -Game "[game folder]"         puts them into the game (close it first)
-.\install.ps1 -Game "[game folder]" -Remove takes the plugin out again
-```
 
-Everything has to be 32-bit, like the game; the build refuses anything else.
+The game is a 32-bit program. Thus all files must be 32-bit. If a file is not 32-bit, the build stops with an error.
 
-GitHub builds every push in the same way. A tag such as `v0.1.0` makes a release out of it, with the text from `docs/releases`.
+## How the plugin operates
 
-## How it works
+For each picture, the game moves its cameras and selects one of them. Immediately after that, the plugin puts its own camera in the position of the
+selected camera. All other functions of the game then use this camera: vibration, blur, sound and scenes.
 
-Once per picture the game moves its cameras and chooses one of them. Right after that, the plugin puts its own picture in
-that camera's place. Everything the game does with a camera afterwards works on: shaking, blur, the sound, its own scenes.
+### The cameras
 
-- **Far** and **close** are the game's camera behind the car, brought further away or closer. So they follow the car as softly
-  as the game's own. Looking around carries the camera around the car as a whole; the game's own ray test keeps it out of
-  walls.
-- **Interior** sits where the car's data puts the driver's head: the place of his figure (`DriverOffset`), the steering wheel,
-  and which side he sits on. The makers of Blur had planned such a camera; its numbers are still in the data of every car.
-  His head is gone meanwhile: when the game has worked out how his skin is moved, all of the head goes to one point in his
-  collar. In the same way the settings can leave out his arms and his body.
-- **The power-ups** exist twice in the game's own display: on the car's tail, and flat on the screen for its camera on the
-  bonnet. In the car and close up the plugin asks for the second one.
-- **The free camera** puts its picture in the same place. In the car it is counted from the car, outside from the world. The keys come
-  out of the messages of Windows; from what the game reads from the keyboard they are taken out meanwhile. The HUD is switched with a
-  switch of the makers, `UI.Render`, and only while the race's own screen is open, because it hides every menu, too.
-- **The panel with the keys** is drawn in memory and laid over the finished picture, with the game's own Direct3D 9.
-- **The photo mode** has a flying camera of its own, which the game always puts behind the car and keeps out of walls, within a circle
-  and below a height. The plugin puts it where the last picture was taken from. When that was in the car, or the free camera, it also
-  does its steps, and then none of these limits count.
-- **On foot** the player moves by himself: a few rays per picture feel for the ground, for walls and for cars, the rest is worked out in
-  `src/Walker`. That happens after the cars have moved and before the game moves its drivers and cameras, so that his body and the camera
-  belong to the same moment; otherwise he trembles while he runs.
-- **His body** is the figure of his driver. For every picture it is put where he stands, and its skin gets a posture out of `src/Body`,
-  which works out how he walks, runs, crouches, jumps, falls and sits. A posture says how each bone is turned; so any other movement is
-  just one more function there, and `mix()` leads from one to the other. The game moves a driver only near the camera, and takes him out
-  of the picture while his car is see-through; `src/Figures` undoes both.
-- **Whoever sits on another seat** gets the posture of the driver of that car, mirrored and with the hands on his legs. Somebody at the
-  wheel of the player's car is the driver of another one, far away, with the posture that the player's own figure would have there.
-- **Other cars:** the game tells every car its throttle, brake and steering in a message. Whoever drives one of the computer's cars gets
-  his own keys into that message, and his own car hears meanwhile that its handbrake is on. In the same way a computer's car hears that
-  it has to brake, when somebody on foot is in its way. The game puts a car that stands still back on the track, already rolling, so it
-  isn't asked about those that wait. The displays stay those of the player's own car.
-- **Other players:** the plugins tell each other where their player is, through the game's own connection between the PCs: `src/Talk` says it,
-  15 times in a second for somebody who walks and once in a while for the others, and `src/Others` keeps what the others have said, and makes
-  smooth steps out of it. The game itself does nothing with such messages, so nobody needs the plugin. A car always moves on the PC of its own
-  player; a guest at its wheel sends his throttle, brake and steering there, and what comes back is the car as everybody sees it. Who may
-  drive is decided on that PC as well. Online all of this is off, and nobody gets out: the constant `kTripsOnline` in `src/Game.cpp`.
-- **A mistake of the game's** could make it crash when the camera followed any other car than the player's: it asked for a picture of the player
-  number -1. The plugin asks for the first one instead.
-- **The mark on the map** is laid over the finished picture as well. Whenever the game draws its round map, the plugin works out with the
-  numbers of that map where on the screen the player's car belongs. The arrow in the middle is the game's own: it stands for the player and
-  points where his car does, so the plugin turns it farther, to where he looks or where the car goes that he sits in.
-- **The places of the cameras** are in the ini: once for all cars, and in a section `[Car <number>]` for each car in which the
-  player has moved one. BlurAddOns can write lines called `AddOn...` there for a car that brings its own; the player's lines
-  come first.
+- **Far** and **close** are the camera of the game behind the car, at a different distance. They follow the car as smoothly as the camera of the game.
+  When you look around, the camera moves around the car. The ray test of the game keeps the camera out of walls.
+- **Interior** is at the head of the driver. The data of each car contains the position of the driver (`DriverOffset`), the steering wheel, and the side on
+  which the driver sits. In this camera, you cannot see the head of the driver: the plugin moves all points of the head to one point in the collar. The
+  settings can also hide the arms and the body.
+- **The free camera** also uses the position of the selected camera. In the car, its position is relative to the car. Out of the car, its position is
+  relative to the world.
+- **The photo mode** of the game has its own camera. This camera always starts behind the car, and it has limits. The plugin starts it at the position of
+  the last picture. If you come from **Interior** or from the free camera, the plugin moves the camera, and there are no limits.
 
-With `Trace=1` under `[Views]` in the ini, the plugin writes once a second into its log where everything is.
+The ini file contains the positions of the cameras. The first section is for all cars. A car whose camera you moved has its own section,
+`[Car <number>]`. BlurAddOns can add lines that start with `AddOn` for a new car. The plugin uses the
+lines of the player first.
 
-## What is where
+### The display of the race
 
-| | |
+- **The power-ups** have two positions in the game: on the rear of the car, and on the screen. The game uses the second position for its camera on the hood.
+  The plugin selects this position for **Interior** and **Close**.
+- **The HUD** has a switch in the game, `UI.Render`. This switch hides all menus. Thus the plugin uses it only during a race.
+- **The panel with the keys** is a drawing in memory. The plugin puts it on the finished picture with the Direct3D 9 device of the game.
+- **The symbol of the car on the map** is also a drawing. When the game shows its map, the plugin calculates the position of the car from the numbers of
+  the map. It also turns the arrow of the player to the direction in which the player looks.
+
+### The driver on foot
+
+`src/Walker` calculates the movement of the player. A small number of rays for each picture find the ground, walls and cars. This occurs after the
+cars move, and before the game moves its drivers and cameras. Thus the body and the camera agree in each picture.
+
+The body is the model of the driver from the car. The plugin puts it at the correct position for each picture. `src/Body` calculates its posture for
+each movement, for example when the driver walks, jumps, falls or sits. A posture contains the angle of each bone. `mix()` changes one posture smoothly
+into a different one. To add a new movement, write one more function in this file.
+
+The game moves a driver only near the camera, and hides the driver of a transparent car. `src/Figures` prevents these two effects.
+
+A person on a different seat gets the posture of the driver of that car, as in a mirror, with the hands on the legs. If a different person drives the car
+of the player, the plugin uses the model of a driver who is far away.
+
+### Other cars
+
+The game sends a message with throttle, brake and steering to each car. When you drive a car of the computer, the plugin writes your keys into this
+message. At the same time, it tells your own car that the handbrake is on. When you are in front of a car of the computer, the plugin tells this car to
+brake.
+
+The game puts a car that does not move back on the track. The plugin prevents this for cars that wait. The displays continue to show the data of your own
+car.
+
+The game had a fault: it stopped when the camera followed a car that was not the car of the player. The cause was the player number -1. The plugin
+uses the first player as a replacement.
+
+### Other players in a local network
+
+The plugins tell each other where their players are. They use the network connection of the game. `src/Talk` sends the messages: 15 times each second
+for a player on foot, and less frequently for all other players. `src/Others` keeps the messages of the other players, and makes smooth movements from
+them.
+
+The game ignores these messages. Thus it is not necessary that all players have the plugin.
+
+A car always moves on the PC of its owner. A player who drives this car sends throttle, brake and steering to that PC. The PC of the owner also decides
+who can drive the car.
+
+Online, all these functions are off. See `kTripsOnline` in `src/Game.cpp`.
+
+## Find a problem
+
+1. In `[game folder]\scripts\BlurAdvancedCamera.ini`, write `Trace=1` below `[Views]`.
+2. Start the game and a race.
+3. Read `[game folder]\scripts\BlurAdvancedCamera.log`.
+
+The plugin writes the positions of all items into this file one time each second.
+
+## The folders of the project
+
+| Folder or file | Contents |
 | --- | --- |
-| `src/Views`, `src/FreeCamera` | the views and looking around, and the camera that flies |
-| `src/Walker`, `src/Body` | somebody on foot, and how his body moves. All four know nothing about the game, so `tests` can try them |
-| `src/Trip` | in which car and on which seat the player is, or outside; what the cars hear meanwhile |
-| `src/Others`, `src/Talk` | the other players of a race: who is where and may drive what, and how the plugins tell each other |
-| `src/Figures` | who sits or stands where, other than the game has it, and what of a figure isn't shown |
-| `src/Game` | reads the cameras and the car out of the running game, and puts the picture back |
-| `src/Input`, `src/Keys` | the mouse and the keys, out of the messages that Windows sends to the game's window |
-| `src/Hint`, `src/Mark`, `src/Letters` | the panel with the keys, the mark of the car on the map, and the names: drawn in memory, with `src/Canvas` |
-| `src/Painter` | how they get onto the picture |
-| `src/Settings` | the ini |
-| `src/game` | the places in `Blur.exe` the plugin uses, and what the game's cameras and its map look like in memory |
-| `src/Plugin` | the start, and the functions of the game it steps into |
-| `src/BlurAdvancedCamera.ini` | the settings as they are at first. They are inside the plugin, which writes them down when there are none. The licences are in there as well |
-| `tools` | `make_game_bytes.py` notes the first bytes of every function used; `get_loader.ps1` gets the ASI loader |
-| `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the licence of the ASI loader |
+| `src/Views`, `src/FreeCamera` | the cameras |
+| `src/Walker`, `src/Body` | the movement of a person on foot, and the posture of the body |
+| `src/Trip` | the car and the seat of the player, and what the cars must do |
+| `src/Others`, `src/Talk` | the other players of a race, and the messages between the PCs |
+| `src/Figures` | the positions of all drivers, and the parts of a driver that you cannot see |
+| `src/Game` | the connection between all these files and the game |
+| `src/Input`, `src/Keys` | the mouse and the keys |
+| `src/Hint`, `src/Mark`, `src/Letters`, `src/Canvas` | the panel with the keys, the symbol on the map, and the names of the players |
+| `src/Painter` | puts these drawings on the picture |
+| `src/Settings` | the ini file |
+| `src/game` | the addresses in `Blur.exe`, and the structure of cameras and of the map in memory |
+| `src/OnlineLock.hpp` | the message that prevents online play |
+| `src/Plugin` | the start of the plugin |
+| `src/BlurAdvancedCamera.ini` | the settings. The build puts them into the plugin. The plugin makes the file when the game starts for the first time. |
+| `tests` | `views_test` examines the cameras, the driver on foot and the settings |
+| `tools` | `make_game_bytes.py` writes down the first bytes of each function that the plugin uses. `get_loader.ps1` gets the ASI loader. |
+| `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the license of the ASI loader |
+
+`src/Views`, `src/FreeCamera`, `src/Walker` and `src/Body` do not use the game directly. Thus the tests can use them without the game.
+
+## Make a release
+
+1. Write the new version into `CMakeLists.txt`.
+2. Write the changes into `docs/releases/v<version>.md`. GitHub shows this text on the page of the release.
+3. Commit the files, and push them to `main`.
+4. Push a tag with the name of the version, for example `v0.7.0`.
+
+`.github/workflows/release.yml` then makes the `.zip` file and the release.
+
+## The ASI loader
+
+The ASI loader is not in this repository. `tools/get_loader.ps1` gets the 32-bit version from an official release of
+[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), and compares its checksum. Then it changes the name from `dinput8.dll` to
+`winmm.dll`. Other mods for Blur use the name `dinput8.dll`, and AMAX uses the name `d3d9.dll`.

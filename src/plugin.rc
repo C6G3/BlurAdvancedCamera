@@ -8,7 +8,7 @@ ID_SETTINGS RCDATA "BlurAdvancedCamera.ini"
 // The licences that have to go along with the plugin, MinHook and the ASI loader. So the zip needs no folder for texts.
 LICENSE_OF_BLURADVANCEDCAMERA RCDATA "../LICENSE"
 LICENSE_OF_MINHOOK            RCDATA "../third_party/minhook/LICENSE.txt"
-LICENSE_OF_DINPUT8            RCDATA "../third_party/ultimate-asi-loader/LICENSE.txt"
+LICENSE_OF_WINMM              RCDATA "../third_party/ultimate-asi-loader/LICENSE.txt"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION CAMERA_VERSION_NUMBERS

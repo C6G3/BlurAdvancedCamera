@@ -1,11 +1,12 @@
 // BlurAdvancedCamera.asi: a plugin for Blur (2010, PC) with more views on the car, looking around with the mouse, and a free
-// camera. An .asi file is an ordinary DLL; the ASI loader (dinput8.dll) loads it into the game and calls InitializeASI().
+// camera. An .asi file is an ordinary DLL; the ASI loader (winmm.dll) loads it into the game and calls InitializeASI().
 
 #include "Game.hpp"
 #include "GameCheck.hpp"
 #include "Guard.hpp"
 #include "Hook.hpp"
 #include "Log.hpp"
+#include "OnlineLock.hpp"
 #include "resource.h"
 #include "version.h"
 
@@ -273,6 +274,9 @@ void start()
         && camera::hook(blur::address::kEveryPicture, &onEveryPicture, g_everyPicture)
         && camera::hook(blur::address::kShowCameras, &onShowCameras, g_showCameras)) {
         camera::info("ready");
+        if (!onlinelock::install([](std::uintptr_t place, auto* detour, auto*& original) { return camera::hook(place, detour, original); },
+                                 [](const std::string& line) { camera::info("{}", line); }))
+            camera::warning("The menu can't say that there is no online play with plugins.");
         return;
     }
     g_game = nullptr;
@@ -292,6 +296,9 @@ DWORD WINAPI startLater(void*)
 }
 
 } // namespace
+
+/// For other plugins: whether the free camera uses this key now, a virtual key code of Windows. Then it shouldn't do anything else.
+extern "C" __declspec(dllexport) int __cdecl BlurAdvancedCameraUses(int key) { return g_game != nullptr && g_game->usesInFree(key) ? 1 : 0; }
 
 /// Ultimate ASI Loader calls this right after loading the file.
 extern "C" __declspec(dllexport) void InitializeASI() { startOnce(); }

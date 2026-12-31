@@ -68,6 +68,9 @@ public:
     /// A message has come from another player. True: it was for the plugin.
     bool onMessage(const blur::NetMessage& message, std::uint8_t kind, std::uint8_t sender);
 
+    /// Whether the free camera is there and this key, a virtual key code of Windows, has something to do in it.
+    bool usesInFree(int code) const;
+
     /// The player doesn't see what the game writes on the picture.
     bool hidesDisplays() const { return m_hidesDisplays; }
 

@@ -220,6 +220,12 @@ bool Game::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM lPar
     return message == WM_SYSCOMMAND && (wParam & 0xFFF0) == SC_KEYMENU && lParam != VK_SPACE;
 }
 
+bool Game::usesInFree(int code) const
+{
+    const Settings::Free& free = m_views.settings().free;
+    return m_isFree && (code == free.hud || code == free.fast || std::ranges::find(free.keys, code) != free.keys.end());
+}
+
 float Game::sideOfPowerUps() const
 {
     // Measured in the game, in its own unit: from the middle of the screen to its upper edge, and to the left end of the icons.

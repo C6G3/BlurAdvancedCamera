@@ -1,5 +1,6 @@
 #include "Game.hpp"
 
+#include "AddOn.hpp"
 #include "Log.hpp"
 
 #include <algorithm>
@@ -75,7 +76,7 @@ float shownOf(std::chrono::duration<float> since, float seconds)
 } // namespace
 
 Game::Game(const SettingsFile& file)
-    : m_file(file), m_views(file.load(), [this](const Vec3& from, const Vec3& to) { return blur::freeWay(*m_vehicle, from, to); })
+    : m_file(file), m_views(file.load().value_or(Settings{}), [this](const Vec3& from, const Vec3& to) { return blur::freeWay(*m_vehicle, from, to); })
 {
     useSettings();
 }
@@ -90,13 +91,15 @@ void Game::useSettings()
 /// Somebody has changed the file while the game runs.
 void Game::readSettings()
 {
-    m_views.setSettings(m_file.load());
-    useSettings();
+    if (const std::optional<Settings> settings = m_file.load()) {
+        m_views.setSettings(*settings);
+        useSettings();
+    }
     if (m_vehicle != nullptr)
         meetCar();
 }
 
-/// The player has another car, or a race begins. The file is read again for it: BlurAddOns may have written there meanwhile.
+/// The player has another car, or a race begins.
 void Game::meetCar()
 {
     m_number = m_vehicle->number;
@@ -104,8 +107,7 @@ void Game::meetCar()
     m_eyes = record != nullptr ? std::optional(eyesOf(*record)) : std::nullopt;
     m_seat = m_eyes.value_or(Vec3{});
     m_name = record != nullptr && record->picture != nullptr ? record->picture : "";
-    const SettingsFile::Car car = m_file.loadCar(m_number);
-    m_views.setCar(car.own, car.addOn);
+    m_views.setCar(m_file.loadCar(m_number), placesOfAddOn(m_number));
 }
 
 /// The first player's cameras, and his car. False: there are none, as in the menus.

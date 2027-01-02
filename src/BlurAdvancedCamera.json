@@ -1,0 +1,72 @@
+// The settings of the plugin BlurAdvancedCamera. You can change this file while the game runs: save it, and go back to the game.
+// If a name is missing, the plugin uses its usual value. BlurAdvancedCamera.log shows errors.
+// More about each name: https://github.com/C6G3/BlurAdvancedCamera#settings
+//
+// A key is a letter, a digit, "F1" to "F12", "TAB", "SPACE", "SHIFT", "CTRL", "UP", "PAGEUP", "NUMPAD0" or "MOUSE3" (the wheel of the mouse).
+//
+// views
+//   key                 the next view. With Shift: the free camera. Hold it together with the right button of the mouse to move the camera
+//   order               the views. "normal" is the camera of the game
+//   game_button         true: the button of the game for the camera also shows the next view
+//   remember, last      true: a race starts with the view that you used last. The plugin writes "last"
+// interior              the view from the eyes of the driver
+//   field_of_view       in degrees
+//   eyes                moves the eyes, in meters: right, up, forward
+//   head, arms, body    true: you see this part of the driver in this view. In all other views, you see all of him
+//   shadow              true: the shadow of the car also darkens the cabin, as in the game
+// far, close            the two views behind the car
+//   distance            1 is the distance of the camera of the game
+//   height              meters above the camera of the game
+// mouse
+//   look_around         true: you look around with the mouse
+//   button              hold this button to look around: "right", "left", "MOUSE4", "MOUSE5". "none": no button is necessary
+//   sensitivity         2 is two times as fast
+//   invert_y            true: push the mouse away to look down
+//   return_after        the seconds until you look to the front again while you drive. 0: never
+// free                  the free camera
+//   keys                forward, back, left, right, up, down
+//   fast                four times as fast, while you hold this key
+//   speed               meters in one second. Alt and the wheel of the mouse change it
+//   hud                 this key hides all text and numbers of the game
+//   hint                true: the screen shows the keys at the start
+// on_foot
+//   key                 get out, or get into the car beside you. With Alt: as a passenger. With Shift, in the car: a different seat
+//   chauffeur           a driver for your car, while you are a passenger in it
+//   home                back to the steering wheel of your car
+//   keys                forward, back, left, right
+//   sprint, crouch, jump
+//   walk_speed, sprint_speed   meters in one second
+//   mouse_alone         true: no button of the mouse is necessary to look around
+//   cars_stop           true: the cars of the computer stop in front of you
+//   car_on_map          true: the map shows your car while you are not in it
+//   hint                true: the screen shows the keys
+// lan                   a race in your own network
+//   together            true: the players see each other on foot, and can get into other cars
+//   lend_car            true: the other players can drive your car while you are not in it
+//   names               true: you see the names of the players
+// cars                  the positions of the cameras that you moved, for each car. The plugin writes them
+{
+    "views": { "key": "C", "order": ["interior", "far", "normal", "close"], "game_button": false, "remember": true, "last": "normal" },
+    "interior": { "field_of_view": 70, "eyes": [0, 0, 0], "head": true, "arms": true, "body": true, "shadow": false },
+    "far": { "distance": 1.6, "height": 0.15 },
+    "close": { "distance": 0.74, "height": 0 },
+    "mouse": { "look_around": true, "button": "right", "sensitivity": 1, "invert_y": false, "return_after": 2 },
+    "free": { "keys": ["W", "S", "A", "D", "E", "Q"], "fast": "SHIFT", "speed": 0.9, "hud": "H", "hint": true },
+    "on_foot": {
+        "key": "F",
+        "chauffeur": "G",
+        "home": "TAB",
+        "keys": ["W", "S", "A", "D"],
+        "sprint": "SHIFT",
+        "crouch": "CTRL",
+        "jump": "SPACE",
+        "walk_speed": 2,
+        "sprint_speed": 6.5,
+        "mouse_alone": false,
+        "cars_stop": true,
+        "car_on_map": true,
+        "hint": true
+    },
+    "lan": { "together": true, "lend_car": true, "names": true },
+    "cars": {}
+}

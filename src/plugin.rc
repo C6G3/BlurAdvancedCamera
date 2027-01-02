@@ -3,7 +3,7 @@
 #include "resource.h"
 #include "version.h"
 
-ID_SETTINGS RCDATA "BlurAdvancedCamera.ini"
+ID_SETTINGS RCDATA "BlurAdvancedCamera.json"
 
 // The licences that have to go along with the plugin, MinHook and the ASI loader. So the zip needs no folder for texts.
 LICENSE_OF_BLURADVANCEDCAMERA RCDATA "../LICENSE"

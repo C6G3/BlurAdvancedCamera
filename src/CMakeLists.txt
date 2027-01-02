@@ -1,5 +1,6 @@
 # Everything but the plugin's start, so that the tests can use it too.
 add_library(advanced_camera STATIC
+    AddOn.cpp
     Body.cpp
     Figures.cpp
     FreeCamera.cpp
@@ -27,5 +28,5 @@ configure_file(version.h.in version.h @ONLY)
 target_include_directories(BlurAdvancedCamera PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 # The settings and the licences are a part of the resource file: build it again when they change.
 file(GLOB licences CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/third_party/*/LICENSE.txt")
-set_source_files_properties(plugin.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/BlurAdvancedCamera.ini;${licences}")
+set_source_files_properties(plugin.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/BlurAdvancedCamera.json;${licences}")
 set_target_properties(BlurAdvancedCamera PROPERTIES SUFFIX ".asi")

@@ -72,7 +72,7 @@ public:
     const Places& own() const { return m_own; }
 
     const Settings& settings() const { return m_settings; }
-    /// Something in the ini is different now. The view stays.
+    /// Something in the settings is different now. The view stays.
     void setSettings(const Settings& settings);
 
     Result update(const Moment& now);

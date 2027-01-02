@@ -119,31 +119,46 @@ Versions before 0.7 used the name `dinput8.dll` for `winmm.dll`. If no other mod
 | --- | --- |
 | `[game folder]\winmm.dll` | Loads plugins into the game. This is the 32-bit version of Ultimate ASI Loader. |
 | `[game folder]\scripts\BlurAdvancedCamera.asi` | The plugin. |
-| `[game folder]\scripts\BlurAdvancedCamera.ini` | Your settings. The plugin makes this file when the game starts for the first time. |
+| `[game folder]\scripts\BlurAdvancedCamera.json` | Your settings. The plugin makes this file when the game starts for the first time. |
 
 To remove the plugin, delete all files in `[game folder]\scripts` that start with `BlurAdvancedCamera`.
 
 ## Settings
 
-Open `[game folder]\scripts\BlurAdvancedCamera.ini` with a text editor. A note describes each line. You can change the file while the game runs: save it, and
+Open `[game folder]\scripts\BlurAdvancedCamera.json` with a text editor. The top of the file describes each name. You can change the file while the game runs: save it, and
 go back to the game.
 
-| Part of the file | What you can change |
+| Group | What you can change |
 | --- | --- |
-| `[Views]` | the key C, the cameras and their sequence, and the button of the controller |
-| `[Mouse]` | the button and the speed of the mouse |
-| `[Far]`, `[Close]` | the distance and the height of these cameras |
-| `[Interior]` | the angle of view, and which parts of the driver you see |
-| `[Free]` | the keys and the speed of the camera that flies |
-| `[OnFoot]` | the keys and the speed of the driver on foot, and if cars stop |
-| `[Players]` | what other players see, and if they can drive your car |
-| `[Car …]` | The plugin writes these parts. Each of them is a car in which you moved a camera. Delete a part, and the cameras of this car go back to their first position. |
+| `views` | the key C, the cameras and their sequence, and the button of the controller |
+| `interior` | the angle of view, and which parts of the driver you see from his seat. All other cameras show the full driver. |
+| `far`, `close` | the distance and the height of these cameras |
+| `mouse` | the button and the speed of the mouse |
+| `free` | the keys and the speed of the camera that flies |
+| `on_foot` | the keys and the speed of the driver on foot, and if cars stop |
+| `lan` | what other players see, and if they can drive your car |
+| `cars` | The plugin writes this group. Each item in it is a car in which you moved a camera. Delete an item, and the cameras of this car go back to their first position. |
+
+**Example.** The key **X** goes through the views, and the view from the seat shows more:
+
+```json
+"views": { "key": "X", "order": ["interior", "far", "normal"] },
+"interior": { "field_of_view": 85 },
+```
+
+| Item | Function |
+| --- | --- |
+| `"key": "X"` | The key for the subsequent view. |
+| `"order"` | The views and their sequence. The view `"close"` is not in this list, thus you do not get it. |
+| `"field_of_view": 85` | How much you see, in degrees. `70` is usual. |
+| a name that is not there | The plugin uses its usual value. |
 
 ## Make it operate with your own car
 
 | You want to | See |
 | --- | --- |
 | set the position of the eyes in an add-on car | [Set the cameras of your car](docs/MODDING.md) |
+| change the normal camera, and with it the far camera and the near camera | [The normal camera of the game](docs/MODDING.md#the-normal-camera-of-the-game) |
 | make an add-on car | [Make an add-on car](https://github.com/C6G3/BlurAddOns/blob/main/docs/MAKE-A-CAR.md) |
 | add doors and buttons | [Make triggers](https://github.com/C6G3/BlurTriggers/blob/main/docs/MODDING.md) |
 | use the cameras of the game in a script | [Cameras in a script](docs/MODDING.md#cameras-in-a-script) and the [list of variables](https://c6g3.github.io/BlurScriptHook/#variables/Camera2) |

@@ -1,7 +1,11 @@
 #pragma once
-// BlurAdvancedCamera.ini: what the player can choose, and what the plugin remembers for him.
+// BlurAdvancedCamera.json: what the player can choose, and what the plugin remembers for him. The file itself explains every name in it. An add-on car
+// can bring one of its own, which says where the cameras are in it:
+//
+//   { "interior": { "eyes": [0.022, -0.03, -0.034] }, "far": { "distance": 1.7, "height": 0.2 }, "close": { "distance": 0.8, "height": 0 } }
 
 #include "Math.hpp"
+#include "SettingsTree.hpp"
 
 #include <array>
 #include <cstdint>
@@ -54,7 +58,7 @@ struct Settings {
     struct Interior {
         float fieldOfView = 70; ///< degrees
         Vec3 head;              ///< metres the driver's head is moved by: right, up, forward
-        bool showsHead = false, showsArms = true, showsBody = true; ///< of the driver in whose place one sits
+        bool showsHead = true, showsArms = true, showsBody = true; ///< of the driver in whose place one sits. Every other camera shows all of him
         bool hasShadow = false; ///< the shadow below the car also falls into its cabin, as the game has it
     } interior;
 
@@ -91,50 +95,48 @@ struct Settings {
     bool trace = false; ///< write once a second to the log where everything is
 };
 
+inline constexpr const char* kSettingsFile = "BlurAdvancedCamera.json";
+
 /// Where the cameras are in one car. What isn't set is as in every car.
 struct Places {
     std::optional<Vec3> interior; ///< as Settings::Interior::head
     std::optional<Settings::Behind> far_, close;
+
+    bool isEmpty() const { return !interior && !far_ && !close; }
 };
 
-/// Reads the ini next to the plugin, and writes back what the player changes while he plays. The file has a section for
-/// every car whose cameras were moved, by the number of the car:
+/// What an add-on car says about that. `json`: the content of its file, nothing where there is none.
+Places placesIn(const std::optional<std::string>& json, const settings::Complain& complain);
+
+/// Reads the file next to the plugin, and writes back what the player changes while he plays. In the group "cars" it has every car whose cameras he has
+/// moved, by the number of the car:
 ///
-///   [Car 1824408423]
-///   Name=chiron                        so that one knows which it is
-///   Interior=0.000 0.050 0.120         the player has moved his head there
-///   AddOnInterior=0.000 0.000 0.080    BlurAddOns writes these: the car is an add-on, and this came with it
+///   "1824408423": { "name": "roadster", "interior": { "eyes": [0, 0.05, 0.12] } }    the name is only for people who read it
 class SettingsFile {
 public:
     explicit SettingsFile(const std::filesystem::path& pluginFile);
 
-    /// Writes the file with all its explanations, when there is none yet. It isn't in the zip of the plugin, because then an
-    /// update would take everybody's places away. A file from an older version only gets the sections it hasn't got.
-    void create(std::string_view text) const;
-    Settings load() const;
+    /// Writes the file with all its explanations, when there is none yet: settings::create().
+    void create(std::string_view first) const;
+    /// Nothing when nobody can read it: somebody is writing in it, and has made a mistake.
+    std::optional<Settings> load() const;
     /// Has anybody written to the file since the last call, the plugin itself included?
     bool hasChanged();
     void saveLast(View view) const;
     void saveSpeed(float speed) const; ///< of the free camera
 
-    struct Car {
-        Places own;   ///< what the player has changed
-        Places addOn; ///< what came with the car
-    };
-    Car loadCar(std::uint32_t number) const;
-    /// Writes down where the player wants the camera of a view in this car. When `own` doesn't say, it goes back to where it was.
+    /// What the player has changed in this car.
+    Places loadCar(std::uint32_t number) const;
+    /// Writes down where he wants the camera of a view in this car. When `own` doesn't say, it goes back to where it was.
     void saveCar(std::uint32_t number, std::string_view name, View view, const Places& own) const;
 
 private:
-    std::wstring read(const std::wstring& section, const wchar_t* key) const;
-    void write(const std::wstring& section, const wchar_t* key, const std::wstring* value) const;
+    std::optional<settings::Node> tree() const;
+    /// Another value at this place, in JSON. Without one it goes away.
+    void change(const settings::Path& place, const std::optional<std::string>& value) const;
 
-    std::wstring m_file;
+    std::filesystem::path m_file;
     std::filesystem::file_time_type m_written{};
 };
-
-/// The text of an ini, with the sections of `complete` that it hasn't got, except those of cars. They go in front of the first car,
-/// so that what the plugin writes itself stays at the end.
-std::string withMissingSections(std::string_view text, std::string_view complete);
 
 } // namespace camera

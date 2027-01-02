@@ -6,107 +6,184 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cctype>
-#include <cwchar>
-#include <cwctype>
+#include <cmath>
+#include <exception>
 #include <format>
-#include <fstream>
 #include <iterator>
-#include <string>
-#include <type_traits>
+#include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace camera {
 namespace {
 
+using settings::Group;
+using settings::Node;
+
 constexpr std::pair<View, std::string_view> kNames[] = {
     {View::Normal, "normal"}, {View::Interior, "interior"}, {View::Far, "far"}, {View::Close, "close"}};
 
-std::optional<View> viewNamed(std::string_view name)
+void complain(const std::string& problem) { warning("{}, {}.", kSettingsFile, problem); }
+
+View viewIn(const std::string& name)
 {
-    for (const auto& [view, known] : kNames)
-        if (known == name)
-            return view;
-    return std::nullopt;
+    const auto* const found = std::ranges::find(kNames, settings::lettersOf(name), &std::pair<View, std::string_view>::second);
+    if (found == std::end(kNames))
+        throw std::runtime_error(std::format("there is no view \"{}\", only interior, far, normal and close", name));
+    return found->first;
 }
 
-/// The words between commas, in small letters.
-std::vector<std::string> wordsOf(const std::wstring& text)
+int keyIn(const std::string& name)
 {
-    std::vector<std::string> words(1);
-    for (const wchar_t c : text) {
-        if (c == L',')
-            words.emplace_back();
-        else if (c > L' ' && c < 127)
-            words.back() += static_cast<char>(std::towlower(c));
-    }
-    std::erase_if(words, [](const std::string& word) { return word.empty(); });
-    return words;
+    const int code = keyCode(name);
+    if (code == 0)
+        throw std::runtime_error(std::format("there is no key \"{}\"", name));
+    return code;
+}
+void readKey(Group& from, std::string_view name, int& key)
+{
+    from.with(name, [&](const Node& node) { key = keyIn(settings::textIn(node)); });
+}
+template <std::size_t Count>
+void readKeys(Group& from, std::string_view name, std::array<int, Count>& keys)
+{
+    from.with(name, [&](const Node& node) {
+        const std::vector<std::string> names = settings::textsIn(node);
+        if (names.size() != Count)
+            throw std::runtime_error(std::format("it should be {} keys in [ ]", Count));
+        std::array<int, Count> given{};
+        std::ranges::transform(names, given.begin(), &keyIn);
+        keys = given;
+    });
 }
 
-std::wstring sectionOf(std::uint32_t car) { return std::format(L"Car {}", car); }
-
-/// The next line of a text, without its end. `at` goes on to the one after it.
-std::string_view lineAt(std::string_view text, std::size_t& at)
+int mouseButtonIn(const Node& node)
 {
-    const std::size_t end = std::min(text.find('\n', at), text.size());
-    std::string_view line = text.substr(at, end - at);
-    at = std::min(end + 1, text.size());
-    if (line.ends_with('\r'))
-        line.remove_suffix(1);
-    return line;
+    constexpr std::pair<std::string_view, int> kButtons[] = {{"none", 0}, {"left", VK_LBUTTON}, {"right", VK_RBUTTON}, {"mouse4", VK_XBUTTON1}, {"mouse5", VK_XBUTTON2}};
+    const std::string name = settings::textIn(node);
+    const auto* const found = std::ranges::find(kButtons, settings::lettersOf(name), &std::pair<std::string_view, int>::first);
+    if (found == std::end(kButtons))
+        throw std::runtime_error(std::format("there is no button \"{}\" of the mouse, only right, left, MOUSE4, MOUSE5 and none", name));
+    return found->second;
 }
 
-/// "Free" for a line [Free], and nothing for any other.
-std::string_view sectionIn(std::string_view line)
+/// Where the driver's eyes are: to the right, up, forward. Farther than that nobody moves them.
+std::optional<Vec3> eyesIn(Group& interior)
 {
-    const std::size_t from = line.find_first_not_of(" \t");
-    const std::size_t to = line.find(']');
-    return from != std::string_view::npos && line[from] == '[' && to != std::string_view::npos ? line.substr(from + 1, to - from - 1) : std::string_view();
+    std::optional<Vec3> eyes;
+    interior.readNumbers<3>("eyes", eyes, -100, 100, [](const std::array<float, 3>& place) {
+        return Vec3{std::clamp(place[0], -1.0f, 1.0f), std::clamp(place[1], -1.0f, 1.0f), std::clamp(place[2], -1.0f, 1.0f)};
+    });
+    return eyes;
 }
 
-bool isSame(std::string_view a, std::string_view b)
-{
-    return std::ranges::equal(a, b, [](unsigned char c, unsigned char d) { return std::tolower(c) == std::tolower(d); });
-}
-
-bool hasSection(std::string_view text, std::string_view name)
-{
-    for (std::size_t at = 0; at < text.size();)
-        if (const std::string_view section = sectionIn(lineAt(text, at)); !section.empty() && isSame(section, name))
-            return true;
-    return false;
-}
-
-/// Where the part begins that the plugin writes.
-std::size_t placeOfCars(std::string_view text)
-{
-    for (std::size_t at = 0; at < text.size();) {
-        const std::size_t begin = at;
-        const std::string_view line = lineAt(text, at);
-        if (line.starts_with("; ----") || isSame(sectionIn(line).substr(0, 4), "Car "))
-            return begin;
-    }
-    return text.size();
-}
-
-Vec3 withinReach(const Vec3& head) { return {std::clamp(head.x, -1.0f, 1.0f), std::clamp(head.y, -1.0f, 1.0f), std::clamp(head.z, -1.0f, 1.0f)}; }
 Settings::Behind withinReach(const Settings::Behind& behind) { return {std::clamp(behind.distance, 0.3f, 4.0f), std::clamp(behind.height, -1.0f, 4.0f)}; }
 
-std::optional<Vec3> headFrom(const std::wstring& text)
+/// A camera behind the car. Nothing when nobody says where it is.
+std::optional<Settings::Behind> behindIn(Group& from, std::string_view name, Settings::Behind usual)
 {
-    Vec3 head;
-    if (std::swscanf(text.c_str(), L"%f %f %f", &head.x, &head.y, &head.z) != 3 || !std::isfinite(head.x + head.y + head.z))
-        return std::nullopt;
-    return withinReach(head);
+    Group group = from.group(name);
+    group.read("distance", usual.distance, 0, 100);
+    group.read("height", usual.height, -100, 100);
+    group.finish();
+    return group.isThere() ? std::optional(withinReach(usual)) : std::nullopt;
 }
 
-std::optional<Settings::Behind> behindFrom(const std::wstring& text)
+/// `group`: of one car.
+Places placesOf(Group& group)
 {
-    Settings::Behind behind{};
-    if (std::swscanf(text.c_str(), L"%f %f", &behind.distance, &behind.height) != 2 || !std::isfinite(behind.distance + behind.height))
-        return std::nullopt;
-    return withinReach(behind);
+    static const Settings s_usual;
+    Places places;
+    Group interior = group.group("interior");
+    places.interior = eyesIn(interior);
+    interior.finish();
+    places.far_ = behindIn(group, "far", s_usual.far_);
+    places.close = behindIn(group, "close", s_usual.close);
+    return places;
+}
+
+void readViews(Group group, Settings& all)
+{
+    readKey(group, "key", all.key);
+    group.with("order", [&](const Node& node) {
+        std::vector<View> order;
+        for (const std::string& name : settings::textsIn(node))
+            if (const View view = viewIn(name); std::ranges::find(order, view) == order.end())
+                order.push_back(view);
+        if (!order.empty())
+            all.order = std::move(order);
+    });
+    group.read("game_button", all.gameButton);
+    group.read("remember", all.remember);
+    group.with("last", [&](const Node& node) { all.last = viewIn(settings::textIn(node)); });
+    if (std::ranges::find(all.order, all.last) == all.order.end())
+        all.last = View::Normal;
+    group.read("trace", all.trace);
+    group.finish();
+}
+
+void readMouse(Group group, Settings::Mouse& mouse)
+{
+    group.read("look_around", mouse.looksAround);
+    group.with("button", [&](const Node& node) { mouse.button = mouseButtonIn(node); });
+    group.read("sensitivity", mouse.sensitivity, 0.05f, 20);
+    group.read("invert_y", mouse.invertY);
+    group.read("return_after", mouse.returnAfter, 0, 600);
+    group.finish();
+}
+
+void readInterior(Group group, Settings::Interior& interior)
+{
+    group.read("field_of_view", interior.fieldOfView, 30, 120);
+    interior.head = eyesIn(group).value_or(interior.head);
+    group.read("head", interior.showsHead);
+    group.read("arms", interior.showsArms);
+    group.read("body", interior.showsBody);
+    group.read("shadow", interior.hasShadow);
+    group.finish();
+}
+
+void readFree(Group group, Settings::Free& free)
+{
+    readKeys(group, "keys", free.keys);
+    readKey(group, "fast", free.fast);
+    group.read("speed", free.speed, kSlowest, kFastest);
+    readKey(group, "hud", free.hud);
+    group.read("hint", free.hint);
+    group.finish();
+}
+
+void readOnFoot(Group group, Settings::Foot& foot)
+{
+    readKey(group, "key", foot.key);
+    readKey(group, "chauffeur", foot.chauffeur);
+    readKey(group, "home", foot.home);
+    readKeys(group, "keys", foot.keys);
+    readKey(group, "sprint", foot.sprints);
+    readKey(group, "crouch", foot.crouches);
+    readKey(group, "jump", foot.jumps);
+    group.read("walk_speed", foot.walk, 0.3f, 5);
+    group.read("sprint_speed", foot.sprint, 0.5f, 12);
+    group.read("mouse_alone", foot.mouseAlone);
+    group.read("cars_stop", foot.carsStop);
+    group.read("car_on_map", foot.carOnMap);
+    group.read("hint", foot.hint);
+    group.finish();
+}
+
+void readPlayers(Group group, Settings::Players& players)
+{
+    group.read("together", players.together);
+    group.read("lend_car", players.lendCar);
+    group.read("names", players.names);
+    group.finish();
+}
+
+settings::Path placeOf(std::uint32_t car, std::initializer_list<std::string_view> more = {})
+{
+    settings::Path place{"cars", std::to_string(car)};
+    place.insert(place.end(), more.begin(), more.end());
+    return place;
 }
 
 } // namespace
@@ -119,67 +196,22 @@ std::string_view nameOf(View view)
     return "normal";
 }
 
-SettingsFile::SettingsFile(const std::filesystem::path& pluginFile)
-    : m_file(std::filesystem::path(pluginFile).replace_extension(L".ini").wstring())
+Places placesIn(const std::optional<std::string>& json, const settings::Complain& complain)
 {
-    hasChanged();
+    const std::optional<Node> tree = settings::read(json, complain);
+    if (!tree)
+        return {};
+    Group file(&*tree, "", complain);
+    const Places places = placesOf(file);
+    file.finish();
+    return places;
 }
 
-std::string withMissingSections(std::string_view text, std::string_view complete)
-{
-    if (text.substr(0, 4).find('\0') != std::string_view::npos) // in two bytes per letter
-        return std::string(text);
-    const bool longEnds = text.find("\r\n") != std::string_view::npos;
-    std::string missing;
-    for (std::size_t at = 0; at < complete.size();) {
-        const std::string_view name = sectionIn(lineAt(complete, at));
-        if (name.empty() || isSame(name.substr(0, 4), "Car ") || hasSection(text, name))
-            continue;
-        // As far as its last value: what stands after that is about the next one.
-        std::string all = "[" + std::string(name) + "]\n", block;
-        for (std::size_t next = at; next < complete.size();) {
-            const std::string_view line = lineAt(complete, next);
-            if (!sectionIn(line).empty())
-                break;
-            all += std::string(line) + "\n";
-            if (!line.empty() && line.front() != ';')
-                block = all;
-        }
-        if (!block.empty())
-            missing += block + "\n";
-    }
-    if (missing.empty())
-        return std::string(text);
-    if (longEnds)
-        for (std::size_t at = 0; (at = missing.find('\n', at)) != std::string::npos; at += 2)
-            missing.insert(at, 1, '\r');
-    const std::size_t place = placeOfCars(text);
-    const std::string_view before = text.substr(0, place), end = longEnds ? "\r\n" : "\n";
-    std::string result(before);
-    if (!before.empty() && !before.ends_with('\n'))
-        result += end;
-    if (!before.empty() && place == text.size())
-        result += end;
-    return result + missing + std::string(text.substr(place));
-}
+SettingsFile::SettingsFile(const std::filesystem::path& pluginFile) : m_file(std::filesystem::path(pluginFile).replace_extension(L".json")) { hasChanged(); }
 
-void SettingsFile::create(std::string_view text) const
+void SettingsFile::create(std::string_view first) const
 {
-    std::string there;
-    if (std::error_code ignored; std::filesystem::exists(m_file, ignored)) {
-        std::ifstream file(m_file, std::ios::binary);
-        there.assign(std::istreambuf_iterator<char>(file), {});
-        if (there.empty()) // the player wants it like that, or it can't be read
-            return;
-    }
-    const std::string wanted = there.empty() ? std::string(text) : withMissingSections(there, text);
-    if (wanted == there)
-        return;
-    const std::wstring fresh = m_file + L".new"; // first beside it, so that nothing in there gets lost halfway
-    std::ofstream file(fresh, std::ios::binary);
-    file.write(wanted.data(), static_cast<std::streamsize>(wanted.size()));
-    file.close();
-    if (!file || !MoveFileExW(fresh.c_str(), m_file.c_str(), MOVEFILE_REPLACE_EXISTING))
+    if (!first.empty() && !settings::create(m_file, first, &complain))
         warning("The settings can't be written next to the plugin. Everything stays as it is at first.");
 }
 
@@ -190,175 +222,77 @@ bool SettingsFile::hasChanged()
     return !missing && std::exchange(m_written, written) != written;
 }
 
-Settings SettingsFile::load() const
+std::optional<Node> SettingsFile::tree() const
 {
-    const auto text = [this](const wchar_t* section, const wchar_t* key) { return read(section, key); };
-    const auto number = [&text](const wchar_t* section, const wchar_t* key, float fallback, float least, float most) {
-        const std::wstring value = text(section, key);
-        wchar_t* end = nullptr;
-        const float given = std::wcstof(value.c_str(), &end); // always with a point, whatever Windows is set to
-        return end == value.c_str() || !std::isfinite(given) ? fallback : std::clamp(given, least, most);
-    };
-    const auto yes = [&number](const wchar_t* section, const wchar_t* key, bool fallback) {
-        return number(section, key, fallback ? 1.0f : 0.0f, 0, 1) >= 0.5f;
-    };
+    return settings::read(settings::contentOf(m_file), &complain);
+}
 
+std::optional<Settings> SettingsFile::load() const
+{
+    const std::optional<Node> all = tree();
+    if (!all)
+        return std::nullopt;
     Settings settings;
-    if (const std::vector<std::string> key = wordsOf(text(L"Views", L"Key")); !key.empty()) {
-        if (const int code = keyCode(key.front()); code != 0)
-            settings.key = code;
-        else
-            warning("[Views] Key={} is no key the plugin knows; C it is", key.front());
-    }
-    if (const std::vector<std::string> names = wordsOf(text(L"Views", L"Order")); !names.empty()) {
-        std::vector<View> order;
-        for (const std::string& name : names) {
-            const std::optional<View> view = viewNamed(name);
-            if (!view)
-                warning("[Views] Order: there is no view \"{}\"", name);
-            else if (std::ranges::find(order, *view) == order.end())
-                order.push_back(*view);
-        }
-        if (!order.empty())
-            settings.order = order;
-    }
-    settings.gameButton = yes(L"Views", L"GameButton", settings.gameButton);
-    settings.remember = yes(L"Views", L"Remember", settings.remember);
-    if (const std::vector<std::string> last = wordsOf(text(L"Views", L"Last")); !last.empty())
-        settings.last = viewNamed(last.front()).value_or(View::Normal);
-    if (std::ranges::find(settings.order, settings.last) == settings.order.end())
-        settings.last = View::Normal;
-
-    settings.mouse.looksAround = yes(L"Mouse", L"LookAround", settings.mouse.looksAround);
-    if (const std::vector<std::string> button = wordsOf(text(L"Mouse", L"Button")); !button.empty()) {
-        constexpr std::pair<std::string_view, int> kButtons[] = {
-            {"none", 0}, {"left", VK_LBUTTON}, {"right", VK_RBUTTON}, {"mouse4", VK_XBUTTON1}, {"mouse5", VK_XBUTTON2}};
-        const auto* found = std::ranges::find(kButtons, button.front(), &std::pair<std::string_view, int>::first);
-        if (found != std::end(kButtons))
-            settings.mouse.button = found->second;
-        else
-            warning("[Mouse] Button={} is no button the plugin knows; the right one it is", button.front());
-    }
-    settings.mouse.sensitivity = number(L"Mouse", L"Sensitivity", settings.mouse.sensitivity, 0.05f, 20);
-    settings.mouse.invertY = yes(L"Mouse", L"InvertY", settings.mouse.invertY);
-    settings.mouse.returnAfter = number(L"Mouse", L"ReturnAfter", settings.mouse.returnAfter, 0, 600);
-
-    const auto behind = [&number](const wchar_t* section, const Settings::Behind& usual) {
-        return withinReach(Settings::Behind{number(section, L"Distance", usual.distance, 0, 100), number(section, L"Height", usual.height, -100, 100)});
-    };
-    settings.far_ = behind(L"Far", settings.far_);
-    settings.close = behind(L"Close", settings.close);
-
-    settings.interior.fieldOfView = number(L"Interior", L"FieldOfView", settings.interior.fieldOfView, 30, 120);
-    settings.interior.head = {number(L"Interior", L"Right", 0, -1, 1), number(L"Interior", L"Up", 0, -1, 1), number(L"Interior", L"Forward", 0, -1, 1)};
-    settings.interior.showsHead = yes(L"Interior", L"Head", settings.interior.showsHead);
-    settings.interior.showsArms = yes(L"Interior", L"Arms", settings.interior.showsArms);
-    settings.interior.showsBody = yes(L"Interior", L"Body", settings.interior.showsBody);
-    settings.interior.hasShadow = yes(L"Interior", L"Shadow", settings.interior.hasShadow);
-
-    const auto keyIn = [&text](const wchar_t* section, const wchar_t* key, int usual) {
-        const std::vector<std::string> name = wordsOf(text(section, key));
-        const int code = name.empty() ? usual : keyCode(name.front());
-        if (code == 0)
-            warning("[{}] {}={} is no key the plugin knows; {} it is", std::filesystem::path(section).string(), std::filesystem::path(key).string(), name.front(), keyName(usual));
-        return code != 0 ? code : usual;
-    };
-    const auto keysIn = [&text](const wchar_t* section, auto& keys, std::string_view what) {
-        const std::vector<std::string> names = wordsOf(text(section, L"Keys"));
-        if (names.empty())
-            return;
-        std::remove_reference_t<decltype(keys)> given{};
-        for (std::size_t i = 0; i < std::min(names.size(), given.size()); ++i)
-            given[i] = keyCode(names[i]);
-        if (names.size() == given.size() && std::ranges::find(given, 0) == given.end())
-            keys = given;
-        else
-            warning("[{}] Keys has to be {} keys: {}. The usual ones it is", std::filesystem::path(section).string(), given.size(), what);
-    };
-    keysIn(L"Free", settings.free.keys, "ahead, back, left, right, up, down");
-    settings.free.fast = keyIn(L"Free", L"Fast", settings.free.fast);
-    settings.free.hud = keyIn(L"Free", L"Hud", settings.free.hud);
-    settings.free.speed = number(L"Free", L"Speed", settings.free.speed, kSlowest, kFastest);
-    settings.free.hint = yes(L"Free", L"Hint", settings.free.hint);
-
-    settings.foot.key = keyIn(L"OnFoot", L"Key", settings.foot.key);
-    settings.foot.chauffeur = keyIn(L"OnFoot", L"Chauffeur", settings.foot.chauffeur);
-    settings.foot.home = keyIn(L"OnFoot", L"Home", settings.foot.home);
-    keysIn(L"OnFoot", settings.foot.keys, "ahead, back, left, right");
-    settings.foot.sprints = keyIn(L"OnFoot", L"Sprint", settings.foot.sprints);
-    settings.foot.crouches = keyIn(L"OnFoot", L"Crouch", settings.foot.crouches);
-    settings.foot.jumps = keyIn(L"OnFoot", L"Jump", settings.foot.jumps);
-    settings.foot.walk = number(L"OnFoot", L"WalkSpeed", settings.foot.walk, 0.3f, 5);
-    settings.foot.sprint = number(L"OnFoot", L"SprintSpeed", settings.foot.sprint, 0.5f, 12);
-    settings.foot.mouseAlone = yes(L"OnFoot", L"MouseAlone", settings.foot.mouseAlone);
-    settings.foot.carsStop = yes(L"OnFoot", L"CarsStop", settings.foot.carsStop);
-    settings.foot.carOnMap = yes(L"OnFoot", L"CarOnMap", settings.foot.carOnMap);
-    settings.foot.hint = yes(L"OnFoot", L"Hint", settings.foot.hint);
-
-    settings.players.together = yes(L"Players", L"Together", settings.players.together);
-    settings.players.lendCar = yes(L"Players", L"LendCar", settings.players.lendCar);
-    settings.players.names = yes(L"Players", L"Names", settings.players.names);
-
-    settings.trace = yes(L"Views", L"Trace", settings.trace);
+    const settings::Complain tell = &complain;
+    Group file(&*all, "", tell);
+    readViews(file.group("views"), settings);
+    readMouse(file.group("mouse"), settings.mouse);
+    settings.far_ = behindIn(file, "far", settings.far_).value_or(settings.far_);
+    settings.close = behindIn(file, "close", settings.close).value_or(settings.close);
+    readInterior(file.group("interior"), settings.interior);
+    readFree(file.group("free"), settings.free);
+    readOnFoot(file.group("on_foot"), settings.foot);
+    readPlayers(file.group("lan"), settings.players);
+    file.find("cars"); // loadCar()
+    file.finish();
     return settings;
 }
 
-SettingsFile::Car SettingsFile::loadCar(std::uint32_t number) const
+Places SettingsFile::loadCar(std::uint32_t number) const
 {
-    const std::wstring section = sectionOf(number);
-    Car car;
-    car.own = {headFrom(read(section, L"Interior")), behindFrom(read(section, L"Far")), behindFrom(read(section, L"Close"))};
-    car.addOn = {headFrom(read(section, L"AddOnInterior")), behindFrom(read(section, L"AddOnFar")), behindFrom(read(section, L"AddOnClose"))};
-    return car;
+    const std::optional<Node> all = tree();
+    const Node* const there = all ? all->at(placeOf(number)) : nullptr;
+    const settings::Complain tell = &complain;
+    Group car(there, std::format("cars.{}", number), tell);
+    car.find("name");
+    const Places places = placesOf(car);
+    car.finish();
+    return places;
 }
 
 void SettingsFile::saveCar(std::uint32_t number, std::string_view name, View view, const Places& own) const
 {
-    const wchar_t* key = view == View::Interior ? L"Interior" : view == View::Far ? L"Far" : L"Close";
-    std::optional<std::wstring> value;
-    if (view == View::Interior && own.interior)
-        value = std::format(L"{:.3f} {:.3f} {:.3f}", own.interior->x, own.interior->y, own.interior->z);
-    else if (const auto& behind = view == View::Far ? own.far_ : own.close; view != View::Interior && behind)
-        value = std::format(L"{:.2f} {:.2f}", behind->distance, behind->height);
-
-    const std::wstring section = sectionOf(number);
-    if (value) {
-        const std::wstring title(name.begin(), name.end());
-        write(section, L"Name", &title);
-        write(section, key, &*value);
+    const auto meters = [](float number) { return settings::jsonOf(number, 3); };
+    const auto& behind = view == View::Far ? own.far_ : own.close;
+    if (view == View::Interior ? own.interior.has_value() : behind.has_value()) {
+        change(placeOf(number, {"name"}), settings::jsonOf(name));
+        if (view == View::Interior)
+            change(placeOf(number, {"interior", "eyes"}), std::format("[{}, {}, {}]", meters(own.interior->x), meters(own.interior->y), meters(own.interior->z)));
+        else
+            change(placeOf(number, {nameOf(view)}), std::format("{{ \"distance\": {}, \"height\": {} }}", meters(behind->distance), meters(behind->height)));
         return;
     }
-    write(section, key, nullptr);
-    const auto isEmpty = [](const Places& places) { return !places.interior && !places.far_ && !places.close; };
-    if (const Car left = loadCar(number); isEmpty(left.own) && isEmpty(left.addOn))
-        write(section, nullptr, nullptr);
+    change(placeOf(number, {nameOf(view)}), std::nullopt);
+    if (loadCar(number).isEmpty())
+        change(placeOf(number), std::nullopt);
 }
 
-void SettingsFile::saveLast(View view) const
-{
-    const std::string_view name = nameOf(view);
-    const std::wstring value(name.begin(), name.end());
-    write(L"Views", L"Last", &value);
-}
+void SettingsFile::saveLast(View view) const { change({"views", "last"}, settings::jsonOf(nameOf(view))); }
 
-void SettingsFile::saveSpeed(float speed) const
-{
-    const std::wstring value = std::format(L"{:.1f}", speed);
-    write(L"Free", L"Speed", &value);
-}
+void SettingsFile::saveSpeed(float speed) const { change({"free", "speed"}, settings::jsonOf(speed, 1)); }
 
-std::wstring SettingsFile::read(const std::wstring& section, const wchar_t* key) const
+void SettingsFile::change(const settings::Path& place, const std::optional<std::string>& value) const
 {
-    wchar_t value[256] = L"";
-    GetPrivateProfileStringW(section.c_str(), key, L"", value, static_cast<DWORD>(std::size(value)), m_file.c_str());
-    return value;
-}
-
-/// Without a value the line goes away, without a key the whole section.
-void SettingsFile::write(const std::wstring& section, const wchar_t* key, const std::wstring* value) const
-{
-    if (!WritePrivateProfileStringW(section.c_str(), key, value != nullptr ? value->c_str() : nullptr, m_file.c_str()))
-        warning("The settings can't be saved (Windows says {})", GetLastError());
+    try {
+        std::string before = settings::contentOf(m_file).value_or("");
+        if (settings::trimmed(before).empty())
+            before = "{}";
+        const std::string after = value ? settings::withValue(before, place, *value) : settings::withoutValue(before, place);
+        if (after != before && !settings::write(m_file, after))
+            throw std::runtime_error("Windows doesn't let the plugin write there");
+    } catch (const std::exception& error) {
+        complain(std::format("what has changed can't be saved: {}", error.what()));
+    }
 }
 
 } // namespace camera

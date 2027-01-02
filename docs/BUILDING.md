@@ -102,7 +102,7 @@ Online, all these functions are off. See `kTripsOnline` in `src/Game.cpp`.
 
 ## Find a problem
 
-1. In `[game folder]\scripts\BlurAdvancedCamera.ini`, write `Trace=1` below `[Views]`.
+1. In `[game folder]\scripts\BlurAdvancedCamera.json`, add `"trace": true` to the group `views`.
 2. Start the game and a race.
 3. Read `[game folder]\scripts\BlurAdvancedCamera.log`.
 
@@ -121,11 +121,13 @@ The plugin writes the positions of all items into this file one time each second
 | `src/Input`, `src/Keys` | the mouse and the keys |
 | `src/Hint`, `src/Mark`, `src/Letters`, `src/Canvas` | the panel with the keys, the symbol on the map, and the names of the players |
 | `src/Painter` | puts these drawings on the picture |
-| `src/Settings` | the ini file |
+| `src/Settings` | the `BlurAdvancedCamera.json` of the player, and of an add-on car |
+| `src/SettingsTree.hpp` | reads `.json` files, and tells the user which line has an error. This file is the same in all five plugins. If you change it, copy it into the others. |
+| `src/AddOn` | gets the file of an add-on car from BlurAddOns |
 | `src/game` | the addresses in `Blur.exe`, and the structure of cameras and of the map in memory |
 | `src/OnlineLock.hpp` | the message that prevents online play |
 | `src/Plugin` | the start of the plugin |
-| `src/BlurAdvancedCamera.ini` | the settings. The build puts them into the plugin. The plugin makes the file when the game starts for the first time. |
+| `src/BlurAdvancedCamera.json` | the settings. The build puts them into the plugin. The plugin makes the file when the game starts for the first time. |
 | `tests` | `views_test` examines the cameras, the driver on foot and the settings |
 | `tools` | `make_game_bytes.py` writes down the first bytes of each function that the plugin uses. `get_loader.ps1` gets the ASI loader. |
 | `third_party` | [MinHook](https://github.com/TsudaKageyu/minhook), and the license of the ASI loader |
@@ -137,7 +139,7 @@ The plugin writes the positions of all items into this file one time each second
 1. Write the new version into `CMakeLists.txt`.
 2. Write the changes into `docs/releases/v<version>.md`. GitHub shows this text on the page of the release.
 3. Commit the files, and push them to `main`.
-4. Push a tag with the name of the version, for example `v0.7.0`.
+4. Push a tag with the name of the version, for example `v0.8.0`.
 
 `.github/workflows/release.yml` then makes the `.zip` file and the release.
 

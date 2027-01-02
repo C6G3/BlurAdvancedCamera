@@ -198,7 +198,7 @@ void Painter::onPresent(IDirect3DDevice9& device)
     // Whatever the game was drawing on last: afterwards everything is as it was.
     Com<IDirect3DStateBlock9> state;
     Com<IDirect3DSurface9> oldTarget, oldDepth;
-    if (FAILED(device.CreateStateBlock(D3DSBT_ALL, state.put())))
+    if (FAILED(device.CreateStateBlock(D3DSBT_ALL, state.put())) || FAILED(state->Capture())) // (some drivers don't keep everything without the second call)
         return;
     device.GetRenderTarget(0, oldTarget.put());
     device.GetDepthStencilSurface(oldDepth.put());

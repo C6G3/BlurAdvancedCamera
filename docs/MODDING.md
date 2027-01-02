@@ -5,7 +5,8 @@ add-on car, you write this position into a file of the add-on. This guide shows 
 
 - [Before you start](#before-you-start)
 - [Find the position of the eyes](#find-the-position-of-the-eyes)
-- [The file BlurAdvancedCamera.ini](#the-file-bluradvancedcameraini)
+- [The file BlurAdvancedCamera.json](#the-file-bluradvancedcamerajson)
+- [The normal camera of the game](#the-normal-camera-of-the-game)
 - [What the 3D model must have](#what-the-3d-model-must-have)
 - [Cameras in a script](#cameras-in-a-script)
 - [If something is incorrect](#if-something-is-incorrect)
@@ -24,38 +25,65 @@ The cars of the game do not use this file. There, the plugin calculates the posi
 3. Hold **C** and the right mouse button, and move the mouse. You move forward, back, left and right.
 4. Hold **C** and turn the mouse wheel. You move up and down.
 5. When the position is correct, go out of the game.
-6. Open `[game folder]\scripts\BlurAdvancedCamera.ini`. At its end, find the part with the name of your car:
+6. Open `[game folder]\scripts\BlurAdvancedCamera.json`. At its end, in the group `cars`, find the group with the name of your car:
 
-```ini
-[Car 1824408423]
-Name=my_car
-Interior=0.022 -0.030 -0.034
+```json
+"cars": {
+    "1824408423": { "name": "my_car", "interior": { "eyes": [0.022, -0.03, -0.034] } }
+}
 ```
 
-7. Copy the line `Interior=` into the file `BlurAdvancedCamera.ini` of your add-on, below `[Car]`.
-8. Delete the part `[Car 1824408423]` from `[game folder]\scripts\BlurAdvancedCamera.ini`. The game then uses the numbers of your add-on.
+7. Copy `"interior": { "eyes": [0.022, -0.03, -0.034] }` into the file `BlurAdvancedCamera.json` of your add-on. See [the full file](#the-file-bluradvancedcamerajson).
+8. Delete the group `"1824408423": { … }` from `[game folder]\scripts\BlurAdvancedCamera.json`. The game then uses the numbers of your add-on.
 
 A click with the mouse wheel, while you hold **C**, sets the camera back to its first position.
 
-## The file BlurAdvancedCamera.ini
+## The file BlurAdvancedCamera.json
 
 This is the full file in an add-on:
 
-```ini
-[Car]
-Interior=0.022 -0.030 -0.034
-Far=1.6 0.15
-Close=0.74 0
+```json
+{
+    "interior": { "eyes": [0.022, -0.03, -0.034] },
+    "far": { "distance": 1.6, "height": 0.15 },
+    "close": { "distance": 0.74, "height": 0 }
+}
 ```
 
-| Line | Function | If the line is not there |
+| Item | Function | If it is not there |
 | --- | --- | --- |
-| `[Car]` | The lines below it are for the car of this add-on. | The plugin does not read the file. |
-| `Interior=` | The position of the eyes, in meters from their usual position: right, up, forward. Use a negative number for left, down or back. | The plugin calculates the position. |
-| `Far=` | The far camera. The first number is the distance: 1 is the camera of the game, and 1.6 is farther. The second number is the height in meters. | the settings of the player |
-| `Close=` | The near camera, with the same two numbers. | the settings of the player |
+| `"interior"` / `"eyes"` | The position of the eyes, in meters from their usual position: right, up, forward. Use a negative number for left, down or back. | The plugin calculates the position. |
+| `"far"` | The far camera. `distance`: 1 is the camera of the game, and 1.6 is farther. `height`: the number of meters above the camera of the game. | the settings of the player |
+| `"close"` | The near camera, with the same two names. | the settings of the player |
+
+The rules for the brackets, commas and quotation marks are the same for all plugins:
+[How to write the file](https://github.com/C6G3/BlurAddOns/blob/main/docs/ADD-ON-SETTINGS.md#how-to-write-the-file). If there is an error,
+`[game folder]\scripts\BlurAdvancedCamera.log` shows the number of the line.
 
 **When the player moves a camera, the plugin uses the numbers of the player.** Your numbers are only the start.
+
+## The normal camera of the game
+
+The view **normal** is the camera of the game. The plugin does not change it. Its position is in the data of each car: four numbers with the name `AmaxChaseParam` in `<car>.bin`.
+
+| Value | Function | In the cars of the game |
+| --- | --- | --- |
+| `Distance` | How far the camera is behind the center of the car, in meters. | 4.2 to 6.1, usually 4.65 |
+| `Height` | How far the camera is above the center of the car, in meters. The center is at the height of the centers of the wheels. | 1.3 to 3, usually 1.4 |
+| `Tilt` | The angle of the camera, in degrees. With a number less than 0, the camera looks down. | -13 to 0, usually -8 |
+| `Fov` | How much you see from the bottom to the top of the screen, in degrees. | 65 to 75, usually 65 |
+
+The camera is always in the middle of the car, and it looks straight to the front.
+
+**The far camera and the near camera start from this camera.** They have the same angle, and a multiple of its distance. With a `Distance` of 4.65 and the usual settings, the far camera is
+7.4 m behind the center of the car (4.65 × 1.6). The near camera is 3.4 m behind it (4.65 × 0.74). Thus, if you change these four numbers, the three views change together.
+
+| You want to | Do this |
+| --- | --- |
+| write the numbers | Open `<car>.bin` of your add-on in [26Viewer](https://github.com/C6G3/26Viewer), and click **Edit Mode**. Press **Ctrl + F**, and write `AmaxChaseParam`. |
+| see the camera in Blender, and get the numbers from there | [Set the camera behind the car](https://github.com/C6G3/Blur-Model-Tools/blob/main/docs/GO-KART.md#15-set-the-camera-behind-the-car) |
+
+If `AmaxChaseParam` is not in your file, the add-on is from an older version of 26Viewer. Make a new add-on with version 0.13 or a newer version, and put your files into it.
 
 ## What the 3D model must have
 
@@ -65,7 +93,7 @@ Close=0.74 0
 | `e_SteeringWheel` | The steering wheel turns with the hands of the driver. BlurTriggers does this. |
 | `e_door_left`, `e_door_right` | The player gets into the car and out of it at the doors. |
 
-The guide [Parts](https://github.com/C6G3/Blender-Blur-Import-export/blob/main/docs/PARTS.md) tells you how to give a part its name. The position of the
+The guide [Parts](https://github.com/C6G3/Blur-Model-Tools/blob/main/docs/PARTS.md) tells you how to give a part its name. The position of the
 driver is in the table of the car: `DriverOffset` in `my_car.bin`. [26Viewer](https://github.com/C6G3/26Viewer) shows and changes it.
 
 ## Cameras in a script
@@ -97,13 +125,7 @@ See [Write scripts](https://github.com/C6G3/BlurScriptHook/blob/main/docs/MODDIN
 | What you see | What you do |
 | --- | --- |
 | You sit too high or too low, or in the seat. | Do the steps in [Find the position of the eyes](#find-the-position-of-the-eyes) again. |
-| The numbers of the add-on have no effect. | Delete the part of this car at the end of `[game folder]\scripts\BlurAdvancedCamera.ini`. |
-| The head of the driver is in the picture. | Set `Head=0` in the part `[Interior]` of `[game folder]\scripts\BlurAdvancedCamera.ini`. |
+| The numbers of the add-on have no effect. | Delete the group of this car at the end of `[game folder]\scripts\BlurAdvancedCamera.json`. |
+| The head of the driver is in the picture. | Write `"head": false` into the group `interior` of `[game folder]\scripts\BlurAdvancedCamera.json`. |
 
-## Related guides
-
-| Guide | Subject |
-| --- | --- |
-| [Make an add-on car](https://github.com/C6G3/BlurAddOns/blob/main/docs/MAKE-A-CAR.md) | The start for a new car. |
-| [Make triggers](https://github.com/C6G3/BlurTriggers/blob/main/docs/MODDING.md) | Doors and buttons that the player clicks from the seat. |
-| [The settings of an add-on](https://github.com/C6G3/BlurAddOns/blob/main/docs/ADD-ON-SETTINGS.md) | Mirrors and lights in the cabin. |
+All guides for an add-on car: [Make your own add-on](https://github.com/C6G3/BlurAddOns#make-your-own-add-on).

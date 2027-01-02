@@ -119,7 +119,7 @@ void order()
 
     bool all = true;
     for (int i = 0; i < 9; ++i) {
-        views.setSettings(settings); // as when somebody saves the ini
+        views.setSettings(settings); // as when somebody saves the file
         views.next();
         all = all && views.view() == settings.order[(i + 1) % 4];
     }
@@ -1141,78 +1141,82 @@ void map(const char* folder)
     }
 }
 
-void olderFile()
-{
-    const std::string complete = "; Settings\n[Views]\nKey=C\n\n[Free]\n; It flies.\nKeys=W, S, A, D, E, Q\n; So fast.\nSpeed=8.0\n\n; About all cars.\n\n[Far]\nDistance=1.6\n\n; ---- The cars.\n";
-    const std::string old = "[views]\r\nKey=X\r\n\r\n[Far]\r\nDistance=2\r\n\r\n; ---- The cars.\r\n\r\n[Car 7]\r\nName=a\r\n";
-    const std::string now = withMissingSections(old, complete);
-    check(now == "[views]\r\nKey=X\r\n\r\n[Far]\r\nDistance=2\r\n\r\n[Free]\r\n; It flies.\r\nKeys=W, S, A, D, E, Q\r\n; So fast.\r\nSpeed=8.0\r\n\r\n; ---- The cars.\r\n\r\n[Car 7]\r\nName=a\r\n",
-          "a file from an older version gets what is new, and the rest of it stays");
-    check(withMissingSections(now, complete) == now, "... once");
-    check(withMissingSections("[Views]\nKey=X", complete) == "[Views]\nKey=X\n\n[Free]\n; It flies.\nKeys=W, S, A, D, E, Q\n; So fast.\nSpeed=8.0\n\n[Far]\nDistance=1.6\n\n", "a short one, too");
-    check(withMissingSections("[Free]\n[Views]\n[Far]\n[Car 1]\nFar=1 0\n", complete) == "[Free]\n[Views]\n[Far]\n[Car 1]\nFar=1 0\n", "what somebody has emptied stays empty");
-    const std::string wide("[\0V\0", 4);
-    check(withMissingSections(wide, complete) == wide, "a file with two bytes for each letter is left alone");
-}
-
 void files()
 {
-    const std::filesystem::path plugin = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest.asi";
-    const std::filesystem::path ini = std::filesystem::path(plugin).replace_extension(".ini");
-    std::ofstream(ini) << "[Views]\nKey=F9\nOrder=far, Interior, nonsense, far\nLast=interior\n[Mouse]\nButton=MOUSE4\nSensitivity=2.5\nReturnAfter=abc\n"
-                          "[Interior]\nHead=1\nBody=0\n[Car 42]\nInterior=0.1 -0.05 0.2\nAddOnFar=1.3 0.4\nFar=nan 1\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "BlurAdvancedCameraTest";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path plugin = folder / "BlurAdvancedCamera.asi", json = folder / kSettingsFile;
+    const auto textOf = [](const std::filesystem::path& file) { return settings::contentOf(file).value_or(""); };
+    const std::string first = textOf(FIRST_SETTINGS);
     SettingsFile file(plugin);
-    Settings settings = file.load();
-    check(settings.key == 0x78, "the key is read");
-    check(settings.order == std::vector{View::Far, View::Interior} && settings.last == View::Interior, "the order is read, without what isn't a view");
-    check(near(settings.mouse.sensitivity, 2.5f) && near(settings.mouse.returnAfter, 2), "numbers are read, and nonsense keeps the default");
-    check(settings.mouse.button == 5 && Settings{}.mouse.button == 2, "the button of the mouse is read; otherwise it is the right one");
-    check(settings.interior.showsHead && settings.interior.showsArms && !settings.interior.showsBody, "what is shown of the driver is read");
+    Settings settings = file.load().value_or(Settings{.key = 0});
+    check(settings.key == 'C' && settings.order.size() == 4 && near(settings.far_.distance, 1.6f), "without the file everything has its default");
+
+    file.create(first);
+    settings = file.load().value_or(Settings{.key = 0});
+    const Settings usual;
+    check(textOf(json) == first && settings.key == usual.key && settings.order == usual.order && settings.last == usual.last && settings.remember && !settings.gameButton,
+          "when there is none, the plugin writes one, and it says what is the default");
+    check(settings.free.keys == usual.free.keys && settings.free.fast == usual.free.fast && settings.free.hud == usual.free.hud && near(settings.free.speed, usual.free.speed) && settings.free.hint
+              && settings.foot.key == usual.foot.key && settings.foot.keys == usual.foot.keys && settings.foot.home == usual.foot.home && settings.foot.chauffeur == usual.foot.chauffeur
+              && settings.foot.sprints == usual.foot.sprints && settings.foot.crouches == usual.foot.crouches && settings.foot.jumps == usual.foot.jumps && near(settings.foot.walk, usual.foot.walk)
+              && near(settings.foot.sprint, usual.foot.sprint) && !settings.foot.mouseAlone && settings.foot.carsStop && settings.foot.carOnMap && settings.foot.hint,
+          "... about all keys");
+    check(settings.mouse.button == usual.mouse.button && settings.mouse.looksAround && !settings.mouse.invertY && near(settings.mouse.returnAfter, usual.mouse.returnAfter)
+              && near(settings.close.distance, usual.close.distance) && near(settings.far_.height, usual.far_.height) && near(settings.interior.fieldOfView, usual.interior.fieldOfView)
+              && settings.interior.showsArms && settings.interior.showsBody && settings.interior.showsHead && !settings.interior.hasShadow && settings.players.together && settings.players.lendCar
+              && settings.players.names,
+          "... and about the views");
+
+    std::ofstream(json) << R"({
+        "views": { "key": "F9", "order": ["far", "Interior", "far"], "last": "interior" },
+        "mouse": { "button": "MOUSE4", "sensitivity": 2.5, "return_after": "abc" },
+        "interior": { "head": false, "body": false },
+        "free": { "keys": ["UP", "DOWN", "LEFT", "RIGHT", "PAGEUP", "PAGEDOWN"], "fast": "ctrl", "speed": 12.5, "hud": "F6", "hint": false },
+        "on_foot": { "key": "G", "keys": ["UP", "DOWN", "LEFT"], "crouch": "C", "walk_speed": 1.5, "mouse_alone": true, "home": "H", "car_on_map": false },
+        "cars": { "42": { "name": "other", "interior": { "eyes": [0.1, -0.05, 0.2] }, "far": { "distance": 1.3 } } }
+    })";
+    settings = file.load().value_or(Settings{});
+    check(settings.key == 0x78 && settings.order == std::vector{View::Far, View::Interior} && settings.last == View::Interior, "the key and the order are read");
+    check(near(settings.mouse.sensitivity, 2.5f) && near(settings.mouse.returnAfter, 2) && settings.mouse.button == 5, "numbers are read, and nonsense keeps the default");
+    check(!settings.interior.showsHead && settings.interior.showsArms && !settings.interior.showsBody, "what is shown of the driver is read");
+    check(settings.free.keys == std::array{0x26, 0x28, 0x25, 0x27, 0x21, 0x22} && settings.free.fast == 0x11 && settings.free.hud == 0x75 && near(settings.free.speed, 12.5f) && !settings.free.hint,
+          "the free camera can have other keys");
+    check(settings.foot.key == 'G' && settings.foot.keys == usual.foot.keys && settings.foot.crouches == 'C' && near(settings.foot.walk, 1.5f) && settings.foot.mouseAlone && settings.foot.home == 'H'
+              && !settings.foot.carOnMap, "... and so can walking, unless one is missing");
+    file.hasChanged();
     check(!file.hasChanged(), "nobody has touched the file since");
-    std::filesystem::last_write_time(ini, std::filesystem::last_write_time(ini) + std::chrono::seconds(2));
+    std::filesystem::last_write_time(json, std::filesystem::last_write_time(json) + std::chrono::seconds(2));
     check(file.hasChanged() && !file.hasChanged(), "a change of the file is noticed, once");
-    SettingsFile::Car car = file.loadCar(42);
-    check(car.own.interior && near(*car.own.interior, {0.1f, -0.05f, 0.2f}) && !car.own.far_, "the places in a car are read, without what isn't a number");
-    check(car.addOn.far_ && near(car.addOn.far_->distance, 1.3f) && !car.addOn.interior, "... and those that came with it");
+    Places car = file.loadCar(42);
+    check(car.interior && near(*car.interior, {0.1f, -0.05f, 0.2f}) && car.far_ && near(car.far_->distance, 1.3f) && near(car.far_->height, 0.15f) && !car.close, "the places in a car are read");
+
     file.saveCar(1824408423, "chiron", View::Interior, {.interior = Vec3{0.01f, 0.02f, -0.03f}});
     file.saveCar(1824408423, "chiron", View::Close, {.close = Settings::Behind{0.5f, 0.25f}});
     car = file.loadCar(1824408423);
-    check(car.own.interior && near(*car.own.interior, {0.01f, 0.02f, -0.03f}) && car.own.close && near(car.own.close->distance, 0.5f), "moved cameras are saved");
-    const auto textOf = [&ini] {
-        std::ifstream stream(ini);
-        return std::string(std::istreambuf_iterator<char>(stream), {});
-    };
-    check(textOf().find("Name=chiron") != std::string::npos, "... with the name of the car");
+    check(car.interior && near(*car.interior, {0.01f, 0.02f, -0.03f}) && car.close && near(car.close->distance, 0.5f) && near(car.close->height, 0.25f), "moved cameras are saved");
+    check(textOf(json).find("\"name\": \"chiron\"") != std::string::npos && file.loadCar(42).interior, "... with the name of the car, and the others stay");
     file.saveCar(1824408423, "chiron", View::Interior, {});
+    check(!file.loadCar(1824408423).interior && file.loadCar(1824408423).close, "one goes back to where it was");
     file.saveCar(1824408423, "chiron", View::Close, {});
-    check(textOf().find("1824408423") == std::string::npos, "back where they were, nothing of the car is left in the file");
-    file.saveCar(42, "other", View::Interior, {});
-    check(file.loadCar(42).addOn.far_ && !file.loadCar(42).own.interior, "... but what came with a car stays");
+    check(textOf(json).find("1824408423") == std::string::npos && file.loadCar(42).interior, "... and with the last one, nothing of the car is left in the file");
     file.saveLast(View::Far);
-    settings = file.load();
-    check(settings.last == View::Far, "the last view is saved");
-    file.create("[Views]\nKey=X\n");
-    check(file.load().key != 'X', "settings that are there stay");
-    settings = file.load();
-    check(settings.free.keys == Settings{}.free.keys && settings.free.fast == 0x10 && near(settings.free.speed, 0.9f) && settings.free.hint, "the free camera has its keys");
-    file.create("[Free]\nKeys=UP, DOWN, LEFT, RIGHT, PAGEUP, PAGEDOWN\nFast=ctrl\nSpeed=12.5\nHud=F6\nHint=0\n");
-    settings = file.load();
-    check(settings.free.keys == std::array{0x26, 0x28, 0x25, 0x27, 0x21, 0x22} && settings.free.fast == 0x11 && settings.free.hud == 0x75, "... or others");
-    check(near(settings.free.speed, 12.5f) && !settings.free.hint, "... and how fast it is");
-    check(settings.foot.key == 'F' && settings.foot.home == 0x09 && settings.foot.crouches == 0x11 && near(settings.foot.walk, 2) && settings.foot.carOnMap, "walking has its keys");
-    file.create("[OnFoot]\nKey=G\nKeys=UP, DOWN, LEFT, RIGHT\nCrouch=C\nWalkSpeed=1.5\nMouseAlone=1\nHome=H\nCarOnMap=0\n");
-    settings = file.load();
-    check(settings.foot.key == 'G' && settings.foot.keys == std::array{0x26, 0x28, 0x25, 0x27} && settings.foot.crouches == 'C' && near(settings.foot.walk, 1.5f) && settings.foot.mouseAlone
-              && settings.foot.home == 'H' && !settings.foot.carOnMap,
-          "... or others");
     file.saveSpeed(20.04f);
-    check(near(file.load().free.speed, 20), "how fast it was is saved");
-    std::filesystem::remove(ini);
-    settings = file.load();
-    check(settings.key == 'C' && settings.order.size() == 4 && near(settings.far_.distance, 1.6f), "without the file everything has its default");
-    file.create("[Views]\nKey=X\n");
-    check(file.load().key == 'X', "when there are none, the plugin writes some");
-    std::filesystem::remove(ini);
+    settings = file.load().value_or(Settings{});
+    check(settings.last == View::Far && near(settings.free.speed, 20) && settings.free.hud == 0x75, "the last view and how fast it was are saved");
+    std::ofstream(json) << "{ \"views\": { ";
+    check(!file.load(), "while somebody makes a mistake in it, all stays as it is");
+
+    std::filesystem::remove_all(folder);
+
+    // What an add-on car says.
+    int complaints = 0;
+    const settings::Complain complain = [&complaints](const std::string&) { ++complaints; };
+    const Places places = placesIn(R"({ "interior": { "eyes": [0.022, -0.03, -0.034] }, "far": { "distance": 1.7, "height": 0.2 } })", complain);
+    check(places.interior && near(*places.interior, {0.022f, -0.03f, -0.034f}) && places.far_ && near(places.far_->distance, 1.7f) && near(places.far_->height, 0.2f) && !places.close && complaints == 0, "a car says where its cameras are");
+    check(near(placesIn(R"({ "interior": { "eyes": [0, 1.18, 0] } })", complain).interior.value_or(Vec3{}), {0, 1, 0}) && complaints == 0, "... within reach");
+    check(placesIn(std::nullopt, complain).isEmpty() && complaints == 0 && placesIn("{ \"eyes\": 3 }", complain).isEmpty() && complaints == 1, "... or nothing");
 }
 
 } // namespace
@@ -1243,7 +1247,6 @@ int main(int count, char** words)
     talking();
     company();
     farAway();
-    olderFile();
     files();
     std::printf(g_failed == 0 ? "\nEverything works.\n" : "\n%d things are wrong.\n", g_failed);
     return g_failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
